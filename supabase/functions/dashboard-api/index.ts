@@ -938,6 +938,20 @@ async function handleSignOutStaff(req: Request, agent: Agent): Promise<Response>
   return json({ ok: true });
 }
 
+// The records API (admin-api Worker on Cloudflare) reports what a person did there. It can only write
+// "records." actions, and always under the identity of the token it was given.
+async function handleAuditEvent(req: Request, agent: Agent): Promise<Response> {
+  const body = await readBody<{ action?: string; target?: string; detail?: Record<string, unknown> }>(req);
+  const action = String(body?.action || "");
+  if (!/^records\.[a-z_]{3,30}$/.test(action)) return json({ error: "Invalid action" }, 400);
+  const detail: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body?.detail || {}).slice(0, 5)) {
+    if (/^[a-z_]{1,20}$/.test(k) && ["string", "number", "boolean"].includes(typeof v)) detail[k] = typeof v === "string" ? v.slice(0, 60) : v;
+  }
+  await audit(agent, action, String(body?.target || "").slice(0, 200), detail, clientIp(req));
+  return json({ ok: true });
+}
+
 async function handleAudit(url: URL): Promise<Response> {
   const limit = Math.min(Math.max(parseInt(url.searchParams.get("limit") || "100") || 100, 1), 200);
   const before = url.searchParams.get("before");
@@ -958,6 +972,8 @@ const ROUTES: Record<string, Route> = {
   "POST /sign-out-everywhere": { run: (r, _u, a) => handleSignOutEverywhere(r, a) },
   "POST /two-step/setup": { run: (_r, _u, a) => handleTotpSetup(a) },
   "POST /two-step/enable": { run: (r, _u, a) => handleTotpEnable(r, a) },
+
+  "POST /audit-event": { run: (r, _u, a) => handleAuditEvent(r, a) },
 
   "GET /staff": { admin: true, run: () => handleListStaff() },
   "POST /staff": { admin: true, run: (r, _u, a) => handleCreateStaff(r, a) },
