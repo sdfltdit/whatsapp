@@ -51,6 +51,11 @@
     bot: 'M12 3v3M5 8h14v11H5zM9 13h.01M15 13h.01M9 16.5h6', user: 'M12 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
     alert: 'M12 3l10 18H2zM12 10v5M12 18v.01', flag: 'M5 21V4h11l-2 4 2 4H5', undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
     clock: 'M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20zM12 7v5l3 2', open: 'M14 4h6v6M20 4l-9 9M19 14v6H4V5h6',
+    smile: 'M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20zM8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01',
+    settings: 'M12 15a3 3 0 1 0 0-6a3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+    bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+    volume: 'M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
+    keyboard: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10',
     send: 'M3.4 20.4l17.4-7.5a1 1 0 0 0 0-1.8L3.4 3.6a.7.7 0 0 0-1 .8L4.6 11 14 12l-9.4 1-2.2 6.6a.7.7 0 0 0 1 .8z',
   };
   const FILLED = new Set(['send']);
@@ -154,6 +159,7 @@
   function displayName(c) {
     if (!c) return 'Unknown';
     if (c.contact_name) return c.contact_name;
+    if (isHiddenNumber(c)) return 'WhatsApp user';
     if (c.phone_number && c.channel !== 'facebook') return `+${String(c.phone_number).replace(/^\+/, '')}`;
     return c.channel === 'facebook' ? 'Facebook user' : 'Unknown';
   }
@@ -200,7 +206,15 @@
     return `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
   }
 
+  // Someone who uses a WhatsApp username can hide their number; WhatsApp then gives a
+  // business-scoped user ID such as "BD.1529…" instead, which starts with their country code.
+  const isHiddenNumber = (c) => !!c && c.channel !== 'facebook' && !!c.phone_number && !/^\+?\d+$/.test(c.phone_number);
+
   function country(phone) {
+    const region = /^([A-Z]{2})\./.exec(String(phone || ''));
+    if (region) {
+      try { return new Intl.DisplayNames(['en-GB'], { type: 'region' }).of(region[1]) || region[1]; } catch (e) { return region[1]; }
+    }
     const digits = String(phone || '').replace(/\D/g, '');
     for (const [code, name] of COUNTRY_CODES) if (digits.startsWith(code)) return name;
     return 'Unknown';
@@ -309,7 +323,7 @@
     return {
       id: c.id, phone_number: c.phone_number || '', contact_name: c.contact_name || c.name || '',
       last_message: c.last_message || '', status: c.status || 'open', channel: c.channel || 'whatsapp',
-      bot_paused: !!c.bot_paused, is_blocked: !!c.is_blocked, unread: c.unread_count || 0,
+      bot_paused: !!c.bot_paused, is_blocked: !!c.is_blocked, unread: c.unread_count || 0, wa_user_id: c.wa_user_id || '',
       at: c.last_message_at || c.created_at, created_at: c.created_at,
     };
   }
@@ -411,8 +425,11 @@
     if (beep) playBeep();
   }
 
+  const soundOn = () => localStorage.getItem('sdf_inbox_sound') !== 'off';
+
   let audioCtx = null;
   function playBeep() {
+    if (!soundOn()) return;
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       const osc = audioCtx.createOscillator();
@@ -555,6 +572,8 @@
       S.hasOlder = false;
       S.lastInbound = null;
       S.lastSeenId = null;
+      S.firstUnreadId = null;
+      S.unreadShown = false;
       S.newBelow = 0;
       cancelReply();
       closeFind();
@@ -587,7 +606,11 @@
     try {
       const d = await api('GET', `/messages?conversation_id=${encodeURIComponent(id)}&format=2&limit=80`);
       if (id !== S.activeId) return;
-      if (initial) S.hasOlder = d.has_more;
+      if (initial) {
+        S.hasOlder = d.has_more;
+        const firstUnread = (d.messages || []).find((m) => m.direction === 'inbound' && m.status === 'received');
+        S.firstUnreadId = firstUnread ? firstUnread.id : null;
+      }
       S.lastInbound = d.last_inbound_at;
       if (d.conversation) {
         Object.assign(S.active, { status: d.conversation.status || 'open', bot_paused: !!d.conversation.bot_paused, is_blocked: !!d.conversation.is_blocked });
@@ -674,7 +697,7 @@
     $('head-avatar').replaceWith(Object.assign(avatar(c, 'sm'), { id: 'head-avatar' }));
     $('head-name').textContent = displayName(c);
     const [tone, label] = statusChip(c);
-    const sub = c.channel === 'facebook' ? 'Facebook Messenger' : `+${String(c.phone_number).replace(/^\+/, '')}`;
+    const sub = c.channel === 'facebook' ? 'Facebook Messenger' : isHiddenNumber(c) ? 'Number hidden' : c.phone_number ? `+${String(c.phone_number).replace(/^\+/, '')}` : 'No number shared';
     $('head-sub').replaceChildren(h('span', { class: `chip chip--${tone}`, text: label }), h('span', { text: sub }));
     const rb = $('resolve-btn');
     rb.hidden = !S.canEdit || c.status === 'blocked';
@@ -710,6 +733,7 @@
     const closed = $('closed');
     let reason = '';
     if (!S.canEdit) reason = 'You can read this chat. Ask an admin for edit access to reply.';
+    else if (!c.phone_number) reason = 'WhatsApp did not share this customer’s number or ID, so replies cannot be sent to this chat.';
     else if (c.status === 'blocked') reason = 'This contact is blocked, so messages cannot be sent.';
     else if (!win.open && S.order.length) {
       reason = win.never
@@ -736,7 +760,7 @@
 
   function canSend() {
     const c = S.active;
-    return !!c && S.canEdit && c.status !== 'blocked' && replyWindow().open;
+    return !!c && !!c.phone_number && S.canEdit && c.status !== 'blocked' && replyWindow().open;
   }
 
   // ───────────── Messages ─────────────
@@ -762,6 +786,10 @@
         items.push({ key: m.id, sig: m.content, make: () => h('div', { class: 'note', 'data-id': m.id }, h('span', { text: m.content || '' })) });
         prev = null;
         continue;
+      }
+      if (m.id === S.firstUnreadId) {
+        items.push({ key: 'unread-divider', sig: 'u', make: () => h('div', { class: 'unread-line', id: 'unread-line' }, h('span', { text: 'New messages' })) });
+        prev = null;
       }
       const first = !prev || senderKey(prev) !== senderKey(m) || new Date(m.sent_at) - new Date(prev.sent_at) > 5 * 60 * 1000;
       if (m.pending) {
@@ -813,7 +841,12 @@
 
     const last = S.order[S.order.length - 1];
     const lastId = last ? last.id : null;
-    if (stick) {
+    const unreadLine = stick && S.firstUnreadId && document.getElementById('unread-line');
+    if (unreadLine && !S.unreadShown) {
+      S.unreadShown = true;
+      unreadLine.scrollIntoView({ block: 'center' });
+      S.stick = nearBottom();
+    } else if (stick) {
       scrollBottom(false);
     } else if (!keepPosition && lastId !== S.lastSeenId) {
       const arrived = S.lastSeenId ? S.order.slice(S.order.findIndex((m) => m.id === S.lastSeenId) + 1) : [];
@@ -1247,8 +1280,21 @@
       : [h('div', { class: 'small', text: 'No quick replies yet. Add one below.' })]));
   }
 
+  const EMOJI = '😊 🙂 😀 😁 😂 🤣 😉 😍 🥰 😘 🙏 👍 👌 👏 🙌 💪 🤝 👋 ✌️ 🤞 ✅ ☑️ ❌ ⚠️ ❗ ❓ 💯 🔥 ⭐ ✨ 🎉 🎁 ❤️ 💙 💚 🧡 💛 🤍 📦 🚚 ✈️ 🚢 📅 ⏰ ⏳ 💰 💵 💳 🧾 📄 📎 📷 🎨 🧵 🪡 👕 👚 👖 🧥 🧢 🧦 👗 🏭 🇧🇩 🇬🇧 🇺🇸 🇪🇺'.split(' ');
+
+  function insertAtCursor(text) {
+    const input = $('input');
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, start) + text + input.value.slice(end);
+    const pos = start + text.length;
+    input.setSelectionRange(pos, pos);
+    input.dispatchEvent(new Event('input'));
+    if (!coarse()) input.focus();
+  }
+
   function closePops(except) {
-    for (const id of ['attach-pop', 'qr-pop', 'more-pop', 'msg-pop']) if (id !== except) $(id).hidden = true;
+    for (const id of ['attach-pop', 'qr-pop', 'more-pop', 'msg-pop', 'emoji-pop', 'settings-pop']) if (id !== except) $(id).hidden = true;
     $('attach-btn').setAttribute('aria-expanded', 'false');
     $('qr-btn').setAttribute('aria-expanded', 'false');
   }
@@ -1266,6 +1312,17 @@
     left = Math.max(8, left);
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
+  }
+
+  function openSettings(anchor) {
+    const items = [menuItem('toggle-sound', soundOn() ? 'Sound alerts: on' : 'Sound alerts: off', 'volume')];
+    if (!isNative() && 'Notification' in window && Notification.permission !== 'granted') items.push(menuItem('enable-notify', Notification.permission === 'denied' ? 'Notifications are blocked in this browser' : 'Turn on notifications', 'bell'));
+    if (installPrompt) items.push(menuItem('install', 'Install the app', 'download'));
+    if (!coarse()) items.push(menuItem('shortcuts', 'Keyboard shortcuts', 'keyboard'));
+    items.push(h('a', { class: 'pop__item', href: 'admin.html', role: 'menuitem' }, icon('grid', 18), 'Admin panel'), menuItem('signout', 'Sign out', 'logout', true));
+    $('settings-pop').replaceChildren(...items);
+    closePops('settings-pop');
+    placePop($('settings-pop'), anchor);
   }
 
   function menuItem(act, label, iconName, danger) {
@@ -1456,6 +1513,19 @@
     else if (name === 'copy-number') {
       try { await navigator.clipboard.writeText(`+${String(S.active.phone_number).replace(/^\+/, '')}`); toast('Number copied'); } catch (e) { toast('Copy is not allowed here.', true); }
     } else if (name === 'more' && anchor) openMoreMenu(anchor);
+    else if (name === 'toggle-sound') { localStorage.setItem('sdf_inbox_sound', soundOn() ? 'off' : 'on'); toast(soundOn() ? 'Sound alerts on' : 'Sound alerts off'); if (soundOn()) playBeep(); }
+    else if (name === 'enable-notify') {
+      if (Notification.permission === 'denied') toast('Notifications are blocked. Allow them in the browser’s site settings, then reload.', true);
+      else { await Notification.requestPermission(); setupPush(); }
+    } else if (name === 'install' && installPrompt) { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; }
+    else if (name === 'shortcuts') {
+      confirmBox({ title: 'Keyboard shortcuts', ok: 'Done', body: [
+        h('p', { text: 'Ctrl + K (or ⌘ + K): search chats' }),
+        h('p', { text: 'Alt + ↑ or ↓: previous or next chat' }),
+        h('p', { text: 'Enter: send · Shift + Enter: new line' }),
+        h('p', { text: 'Esc: close a menu, search or reply' }),
+      ] });
+    } else if (name === 'signout') signOut();
   }
 
   // ───────────── Details pane ─────────────
@@ -1482,6 +1552,8 @@
     const body = [];
     body.push(h('div', { class: 'who' }, avatar(c, 'lg'), h('div', { class: 'who__name', text: displayName(c) }),
       isFb ? h('div', { class: 'who__num', text: 'Facebook Messenger' })
+        : isHiddenNumber(c) ? h('div', { class: 'who__num', text: 'Number hidden by a WhatsApp username' })
+        : !c.phone_number ? h('div', { class: 'who__num', text: 'WhatsApp did not share a number' })
         : h('div', { class: 'who__num' }, `+${String(c.phone_number).replace(/^\+/, '')}`, h('button', { class: 'icon-btn', type: 'button', 'data-act': 'copy-number', 'aria-label': 'Copy number', title: 'Copy number' }, icon('copy', 16))),
       h('span', { class: `chip chip--${tone}`, text: label })));
 
@@ -1694,21 +1766,13 @@
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     installPrompt = e;
-    $('install-btn').hidden = false;
   });
 
   // ───────────── Events ─────────────
   function wire() {
     document.querySelectorAll('[data-icon]').forEach((el) => el.prepend(icon(el.dataset.icon, Number(el.dataset.size) || 20)));
 
-    $('signout-btn').addEventListener('click', signOut);
-    $('install-btn').addEventListener('click', async () => {
-      if (!installPrompt) return;
-      installPrompt.prompt();
-      await installPrompt.userChoice;
-      installPrompt = null;
-      $('install-btn').hidden = true;
-    });
+
     $('kpis').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
     $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
     $('search').addEventListener('input', (e) => onSearch(e.target.value));
@@ -1741,7 +1805,7 @@
       }
       const view = e.target.closest('[data-view]');
       if (view) { openViewer(view.dataset.view, view.dataset.name); return; }
-      if (!e.target.closest('.pop') && !e.target.closest('#attach-btn') && !e.target.closest('#qr-btn')) closePops();
+      if (!e.target.closest('.pop') && !e.target.closest('#attach-btn') && !e.target.closest('#qr-btn') && !e.target.closest('#emoji-btn')) closePops();
     });
 
     const msgs = $('msgs');
@@ -1771,6 +1835,35 @@
       else if ($('jump').hidden && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight > 600) { $('jump').hidden = false; $('jump-count').hidden = true; }
       if (Math.abs(msgs.scrollTop - S.popScroll) > 80) closePops();
     }, { passive: true });
+    // Swipe a message to the right to reply, as in WhatsApp.
+    let swipe = null;
+    msgs.addEventListener('touchstart', (e) => {
+      const bubble = e.target.closest('[data-msg]');
+      if (!bubble || e.touches.length !== 1 || !canSend()) { swipe = null; return; }
+      swipe = { bubble, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, locked: false };
+    }, { passive: true });
+    msgs.addEventListener('touchmove', (e) => {
+      if (!swipe) return;
+      const dx = e.touches[0].clientX - swipe.x;
+      const dy = e.touches[0].clientY - swipe.y;
+      if (!swipe.locked) {
+        if (Math.abs(dy) > 12) { swipe = null; return; }
+        if (dx > 12) swipe.locked = true; else return;
+      }
+      swipe.dx = Math.max(0, Math.min(80, dx));
+      swipe.bubble.style.transform = `translateX(${swipe.dx}px)`;
+      swipe.bubble.classList.toggle('bubble--swipe', swipe.dx >= 56);
+    }, { passive: true });
+    const endSwipe = () => {
+      if (!swipe) return;
+      const { bubble, dx } = swipe;
+      bubble.style.transform = '';
+      bubble.classList.remove('bubble--swipe');
+      swipe = null;
+      if (dx >= 56) { const m = S.msgs.get(bubble.dataset.msg); if (m) setReply(m); }
+    };
+    msgs.addEventListener('touchend', endSwipe);
+    msgs.addEventListener('touchcancel', endSwipe);
     $('older-btn').addEventListener('click', loadOlder);
     $('jump').addEventListener('click', () => scrollBottom(true));
 
@@ -1816,6 +1909,16 @@
       pop.hidden = !show;
       $('qr-btn').setAttribute('aria-expanded', show ? 'true' : 'false');
     });
+    $('emoji-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pop = $('emoji-pop');
+      const show = pop.hidden;
+      closePops();
+      if (show && !pop.childElementCount) pop.replaceChildren(...EMOJI.map((em) => h('button', { class: 'emoji', type: 'button', 'data-emoji': em, 'aria-label': em, text: em })));
+      pop.hidden = !show;
+    });
+    $('emoji-pop').addEventListener('click', (e) => { const b = e.target.closest('[data-emoji]'); if (b) insertAtCursor(b.dataset.emoji); });
+    $('settings-btn').addEventListener('click', (e) => { e.stopPropagation(); if ($('settings-pop').hidden) openSettings(e.currentTarget); else closePops(); });
     $('qr-list').addEventListener('click', (e) => {
       const del = e.target.closest('[data-qr-del]');
       if (del) { const list = quickReplies(); list.splice(Number(del.dataset.qrDel), 1); saveQuickReplies(list); renderQuickReplies(); return; }
@@ -1887,8 +1990,24 @@
     $('dlg-viewer').addEventListener('click', (e) => { if (e.target === $('dlg-viewer')) $('dlg-viewer').close(); });
 
     document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isNarrow()) setView('list', false);
+        $('search').focus();
+        $('search').select();
+        return;
+      }
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const list = visibleConvs();
+        if (!list.length) return;
+        e.preventDefault();
+        const at = list.findIndex((c) => c.id === S.activeId);
+        const next = list[Math.max(0, Math.min(list.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (next && next.id !== S.activeId) openConv(next.id);
+        return;
+      }
       if (e.key === 'Escape') {
-        if (!$('more-pop').hidden || !$('msg-pop').hidden || !$('attach-pop').hidden || !$('qr-pop').hidden) closePops();
+        if (['more-pop', 'msg-pop', 'attach-pop', 'qr-pop', 'emoji-pop', 'settings-pop'].some((id) => !$(id).hidden)) closePops();
         else if (!$('find-bar').hidden) closeFind();
       }
     });
