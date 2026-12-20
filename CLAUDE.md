@@ -10,6 +10,14 @@ Served at https://inbox.sdfltd.com by GitHub Pages from this public repo. The An
 - `vendor/qrcode.js` qrcode-generator 1.4.4 (MIT), draws the two-step QR code locally.
 - `supabase/functions/dashboard-api/index.ts` the backend (Supabase project sdf-bot-system). This file must always match the deployed function. Deploy by pasting it into the Supabase function editor, then commit.
 
+## Look (chosen by the owner, 20 December 2026)
+
+- Dark only. Ground #0b1016, cards #121a23 with a 1px #1f2a37 line, wells #0e151d, text #e9eef4, muted #9aa6b4 (never lighter), one teal accent #2dd4bf with dark ink #04201c on it.
+- Tinted icon chips per section (teal, blue, violet, amber, red) and status chips with one meaning per colour: teal done or paid, blue waiting on customer, orange waiting on us, red overdue or problem, violet in production, grey draft or closed.
+- Inter for text and Space Grotesk for headings and big numbers, served from `vendor/fonts` (OFL). No outside fonts or scripts.
+- The full design (home, record page, Android home, design kit) is the Claude Design canvas "SDF Admin Panel design". New screens follow its kit.
+- The page CSP forbids inline styles and scripts: use classes in `admin/admin.css`. Bump the `?v=` on the CSS and JS links in `admin.html` with every change, or browsers keep the old files for up to 10 minutes.
+
 ## Access rules (dashboard-api)
 
 - Sessions are HMAC-signed tokens carrying the staff id and `session_version`. Disabling a person, resetting their password, changing your own password or "sign out everywhere" bumps the version, so every old token dies at once.
