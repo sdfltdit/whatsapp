@@ -1,4 +1,4 @@
-const CACHE = 'sdf-inbox-v4';
+const CACHE = 'sdf-inbox-v5';
 const ASSETS = [
   '/',
   '/index.html',
@@ -8,6 +8,8 @@ const ASSETS = [
   '/admin/admin.js',
   '/admin/guard.js',
   '/vendor/qrcode.js',
+  '/vendor/fonts/inter.woff2',
+  '/vendor/fonts/space-grotesk.woff2',
   '/manifest.json',
   '/icon-192.png',
   '/icon-512.png'

@@ -117,7 +117,7 @@ function showView(name) {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  $('nav').classList.remove('open');
+  $('side').classList.remove('open');
   $('menu-btn').setAttribute('aria-expanded', 'false');
   if (name === 'overview') loadOverview();
   if (name === 'staff') loadStaff();
@@ -135,53 +135,97 @@ function setNotice(text) {
 }
 
 function applyNav() {
-  document.querySelectorAll('[data-admin]').forEach((li) => { li.hidden = !isAdmin(); });
+  document.querySelectorAll('[data-admin]').forEach((node) => { node.hidden = !isAdmin(); });
   document.querySelectorAll('[data-needs]').forEach((li) => { li.hidden = !canSee(li.dataset.needs); });
-  $('who').textContent = `${state.me.full_name} · ${isAdmin() ? 'Admin' : 'Staff'}`;
+  document.querySelectorAll('[data-group]').forEach((group) => {
+    group.hidden = !group.querySelector('[data-needs]:not([hidden])');
+  });
+  const name = state.me.full_name || state.me.email;
+  $('me-avatar').textContent = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  $('me-name').textContent = name;
+  $('me-role').textContent = `${isAdmin() ? 'Admin' : 'Staff'} · 2-step ${state.me.totp_enabled ? 'on' : 'off'}`;
   if (state.me.must_change_password) setNotice('Choose your own password before you continue.');
   else if (isAdmin() && !state.me.totp_enabled) setNotice('Turn on two-step sign-in in My account. Staff management stays locked until you do.');
   else setNotice('');
 }
 
 // ───────── Overview ─────────
-function card(label, value, href, linkText) {
-  return el('div', { class: 'card' },
-    el('div', { class: 'card__label', text: label }),
-    el('div', { class: 'card__value', text: value }),
-    href ? el('a', { href, text: linkText }) : null);
+const ICONS = {
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z',
+  mail: 'M4 6h16v12H4zM4 7l8 6 8-6',
+  alert: 'M12 3l10 18H2zM12 10v5M12 18v.01',
+  people: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 11a3 3 0 0 0 0-6M22 21c0-3-2-5-4-5.5',
+  plus: 'M12 5v14M5 12h14',
+};
+
+function icon(path, size = 18, width = '1.9') {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({ 'aria-hidden': 'true', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) svg.setAttribute(k, v);
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', path);
+  svg.append(p);
+  return svg;
+}
+
+function kpi({ label, value, note, href, path, tone }) {
+  return el(href ? 'a' : 'div', { class: 'card kpi', href },
+    el('span', { class: 'kpi__top' }, el('span', { class: 'kpi__icon tone-' + tone }, icon(path)), el('span', { class: 'kpi__label', text: label })),
+    el('span', { class: 'kpi__value', text: value }),
+    el('span', { class: 'kpi__note', text: note || '' }));
+}
+
+function greeting() {
+  const hour = Number(new Date().toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Asia/Dhaka' }));
+  const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const first = (state.me.full_name || '').split(/\s+/)[0];
+  $('h-overview').textContent = first ? `${part}, ${first}` : part;
+  $('today-line').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Dhaka' });
+}
+
+function quickActions() {
+  const box = $('quick-actions');
+  const list = [];
+  if (canSee('whatsapp')) list.push(el('a', { class: 'btn btn--primary', href: 'dashboard.html' }, icon(ICONS.chat), 'Open inbox'));
+  if (isAdmin() && state.me.totp_enabled) list.push(el('button', { class: 'btn', type: 'button', 'data-quick': 'add-staff' }, icon(ICONS.plus), 'Add staff'));
+  if (!state.me.totp_enabled) list.push(el('a', { class: 'btn', href: '#account' }, icon(ICONS.plus), 'Turn on two-step sign-in'));
+  box.replaceChildren(...list);
+  box.hidden = !list.length;
 }
 
 async function loadOverview() {
+  greeting();
+  quickActions();
   const box = $('overview-cards');
-  box.replaceChildren(...[1, 2, 3].map(() => el('div', { class: 'card card--skeleton' }, el('div', { class: 'card__label', text: 'Loading' }), el('div', { class: 'card__value', text: '0' }))));
+  box.replaceChildren(...[1, 2, 3, 4].map(() => el('div', { class: 'card kpi kpi--loading', 'aria-hidden': 'true' }, el('span', { class: 'kpi__label', text: 'Loading' }), el('span', { class: 'kpi__value', text: '00' }))));
   const cards = [];
   const jobs = [];
   if (canSee('whatsapp')) {
     jobs.push(api('GET', '/stats').then((s) => {
-      cards.push(card('WhatsApp chats waiting for a reply', s.needs_reply, 'dashboard.html', 'Open inbox'));
-      cards.push(card('Customers who wrote today', s.today_customers, 'dashboard.html', 'Open inbox'));
-      cards.push(card('Escalated chats', s.escalated, 'dashboard.html', 'Open inbox'));
-    }).catch(() => cards.push(card('WhatsApp', 'Not available'))));
+      cards.push(kpi({ label: 'Chats waiting for a reply', value: s.needs_reply, note: 'Last 7 days, not resolved', href: 'dashboard.html', path: ICONS.chat, tone: 'teal' }));
+      cards.push(kpi({ label: 'Customers who wrote today', value: s.today_customers, note: `${s.today_inbound} messages in, ${s.today_outbound} out`, href: 'dashboard.html', path: ICONS.people, tone: 'violet' }));
+      cards.push(kpi({ label: 'Escalated chats', value: s.escalated, note: s.missed ? `${s.missed} missed` : 'None missed', href: 'dashboard.html', path: ICONS.alert, tone: s.escalated ? 'red' : 'amber' }));
+    }).catch(() => cards.push(kpi({ label: 'WhatsApp', value: '–', note: 'Could not load. Try again shortly.', path: ICONS.chat, tone: 'red' }))));
   }
   if (canSee('enquiries')) {
     jobs.push(api('GET', '/inquiries').then((rows) => {
       const pending = rows.filter((r) => (r.status || 'pending') === 'pending').length;
-      cards.push(card('Website enquiries not yet answered', pending, 'dashboard.html', 'Open enquiries'));
-    }).catch(() => cards.push(card('Website enquiries', 'Not available'))));
+      cards.push(kpi({ label: 'Website enquiries to answer', value: pending, note: `${rows.length} in the last 200`, href: 'dashboard.html', path: ICONS.mail, tone: 'blue' }));
+    }).catch(() => cards.push(kpi({ label: 'Website enquiries', value: '–', note: 'Could not load. Try again shortly.', path: ICONS.mail, tone: 'red' }))));
   }
   await Promise.all(jobs);
   if (!cards.length) {
-    cards.push(el('div', { class: 'card' }, el('p', { text: 'You do not have access to any section yet. Ask the admin to give you access.' })));
+    cards.push(el('div', { class: 'card empty' }, el('p', { text: 'You do not have access to any section yet. Ask the admin to give you access.' })));
   }
   box.replaceChildren(...cards);
 }
 
 // ───────── Staff ─────────
 function accessTags(user) {
-  if (user.role === 'admin') return [el('span', { class: 'tag tag--ok', text: 'Everything' })];
+  if (user.role === 'admin') return [el('span', { class: 'chip chip--ok', text: 'Everything' })];
   const entries = Object.entries(user.permissions || {});
-  if (!entries.length) return [el('span', { class: 'tag tag--off', text: 'No access' })];
-  return entries.map(([section, level]) => el('span', { class: 'tag', text: `${SECTION_LABELS[section] || section}: ${level === 'edit' ? 'edit' : 'view'}` }));
+  if (!entries.length) return [el('span', { class: 'chip chip--bad', text: 'No access' })];
+  return entries.map(([section, level]) => el('span', { class: 'chip chip--plain', text: `${SECTION_LABELS[section] || section}: ${level === 'edit' ? 'edit' : 'view'}` }));
 }
 
 async function loadStaff() {
@@ -205,21 +249,21 @@ async function loadStaff() {
     const actions = el('div', { class: 'row-actions' });
     if (!locked && !self) {
       actions.append(
-        el('button', { class: 'btn btn--ghost btn--small', type: 'button', 'data-act': 'edit', 'data-id': user.id, text: 'Edit access' }),
-        el('button', { class: 'btn btn--ghost btn--small', type: 'button', 'data-act': 'reset', 'data-id': user.id, text: 'Reset password' }),
-        el('button', { class: 'btn btn--ghost btn--small', type: 'button', 'data-act': 'signout', 'data-id': user.id, text: 'Sign out' }),
+        el('button', { class: 'btn btn--small', type: 'button', 'data-act': 'edit', 'data-id': user.id, text: 'Edit access' }),
+        el('button', { class: 'btn btn--small', type: 'button', 'data-act': 'reset', 'data-id': user.id, text: 'Reset password' }),
+        el('button', { class: 'btn btn--small', type: 'button', 'data-act': 'signout', 'data-id': user.id, text: 'Sign out' }),
         user.status === 'active'
           ? el('button', { class: 'btn btn--danger btn--small', type: 'button', 'data-act': 'disable', 'data-id': user.id, text: 'Disable' })
-          : el('button', { class: 'btn btn--small', type: 'button', 'data-act': 'enable', 'data-id': user.id, text: 'Enable' }),
+          : el('button', { class: 'btn btn--primary btn--small', type: 'button', 'data-act': 'enable', 'data-id': user.id, text: 'Enable' }),
       );
     }
     return el('tr', {},
-      el('td', {}, el('div', { text: user.full_name }), el('div', { class: 'sub', text: user.email })),
+      el('td', {}, el('div', { class: 'strong', text: user.full_name }), el('div', { class: 'sub', text: user.email })),
       el('td', {}, ...accessTags(user)),
-      el('td', {}, el('span', { class: 'tag ' + (user.totp_enabled ? 'tag--ok' : 'tag--warn'), text: user.totp_enabled ? 'On' : 'Off' })),
+      el('td', {}, el('span', { class: 'chip ' + (user.totp_enabled ? 'chip--ok' : 'chip--todo'), text: user.totp_enabled ? 'On' : 'Off' })),
       el('td', { text: fmtDate(user.last_login_at) }),
       el('td', {},
-        el('span', { class: 'tag ' + (user.status === 'active' ? 'tag--ok' : 'tag--off'), text: user.status === 'active' ? 'Active' : 'Disabled' }),
+        el('span', { class: 'chip ' + (user.status === 'active' ? 'chip--ok' : 'chip--bad'), text: user.status === 'active' ? 'Active' : 'Disabled' }),
         user.must_change_password ? el('div', { class: 'sub', text: 'Has not set a password yet' }) : null),
       el('td', {}, actions));
   }));
@@ -456,11 +500,12 @@ async function loadMe() {
 function wire() {
   window.addEventListener('hashchange', route);
   $('menu-btn').addEventListener('click', () => {
-    const open = $('nav').classList.toggle('open');
+    const open = $('side').classList.toggle('open');
     $('menu-btn').setAttribute('aria-expanded', String(open));
   });
   $('sign-out').addEventListener('click', signOutHere);
   $('add-staff-btn').addEventListener('click', () => openStaffDialog(null));
+  $('quick-actions').addEventListener('click', (e) => { if (e.target.closest('[data-quick="add-staff"]')) openStaffDialog(null); });
   $('staff-form').addEventListener('submit', saveStaff);
   $('staff-rows').addEventListener('click', staffAction);
   $('audit-more').addEventListener('click', () => loadAudit(false));

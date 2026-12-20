@@ -24,23 +24,23 @@ if (!localStorage.getItem('sdf_session_token')) {
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SDF Inbox">
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#0a0a0a">
+<meta name="theme-color" content="#0b1016">
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg: #0a0a0a;
-  --surface: #111;
-  --surface2: #181818;
-  --surface3: #1e1e1e;
-  --border: #222;
-  --border2: #2e2e2e;
-  --text: #efefef;
-  --text2: #888;
-  --text3: #444;
-  --accent: #22c55e;
-  --accent-dim: #16a34a;
-  --accent-bg: #0d1f12;
+  --bg: #0b1016;
+  --surface: #121a23;
+  --surface2: #18212c;
+  --surface3: #1e2834;
+  --border: #1f2a37;
+  --border2: #2a3747;
+  --text: #e9eef4;
+  --text2: #9aa6b4;
+  --text3: #7d8a9a;
+  --accent: #2dd4bf;
+  --accent-dim: #14b8a6;
+  --accent-bg: #0d2624;
   --warn: #f59e0b;
   --warn-bg: #1c1500;
   --danger: #ef4444;
@@ -238,13 +238,13 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .detail-key { font-size: 0.75rem; color: var(--text2); }
 .detail-val { font-size: 0.75rem; color: var(--text); font-weight: 500; text-align: right; max-width: 55%; word-break: break-all; }
 .chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 20px; font-size: 0.68rem; font-weight: 500; }
-.chip.bot { background: var(--accent-bg); color: var(--accent); border: 1px solid #0d2e15; }
+.chip.bot { background: var(--accent-bg); color: var(--accent); border: 1px solid #134e48; }
 .chip.escalated { background: var(--warn-bg); color: var(--warn); border: 1px solid #3d2a00; }
 .chip.missed { background: var(--danger-bg); color: var(--danger); border: 1px solid #3d0808; }
 .chip.resolved { background: var(--surface3); color: var(--text2); border: 1px solid var(--border2); }
 .action-btn { width: 100%; min-height: 44px; padding: 0.5rem; background: transparent; border: 1px solid var(--border2); border-radius: var(--radius); color: var(--text2); font-size: 0.77rem; cursor: pointer; margin-bottom: 0.4rem; transition: all 0.15s; text-align: left; display: flex; align-items: center; gap: 0.5rem; }
 .action-btn:hover { background: var(--surface2); color: var(--text); border-color: var(--border2); }
-.action-btn.green:hover { background: var(--accent-bg); color: var(--accent); border-color: #0d2e15; }
+.action-btn.green:hover { background: var(--accent-bg); color: var(--accent); border-color: #134e48; }
 .action-btn.warn:hover { background: var(--warn-bg); color: var(--warn); border-color: #3d2a00; }
 .action-btn.red:hover { background: var(--danger-bg); color: var(--danger); border-color: #3d0808; }
 
@@ -1038,9 +1038,9 @@ function renderMessages(messages) {
         if (msg.confidence_score != null) {
           const pct   = Math.round(msg.confidence_score * 100);
           const color = pct >= 70 ? 'var(--accent)' : pct >= 50 ? 'var(--warn)' : 'var(--danger)';
-          senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;gap:6px;"><span class="bot-tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid #0d2e15;border-radius:4px;padding:1px 5px;font-size:0.6rem;font-weight:500;">Bot</span><span style="display:inline-block;width:40px;height:3px;border-radius:2px;background:${color};opacity:0.7;"></span><span>${pct}% confidence</span></div>`;
+          senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;gap:6px;"><span class="bot-tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid #134e48;border-radius:4px;padding:1px 5px;font-size:0.6rem;font-weight:500;">Bot</span><span style="display:inline-block;width:40px;height:3px;border-radius:2px;background:${color};opacity:0.7;"></span><span>${pct}% confidence</span></div>`;
         } else {
-          senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;"><span class="bot-tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid #0d2e15;border-radius:4px;padding:1px 5px;font-size:0.6rem;font-weight:500;">Bot</span></div>`;
+          senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;"><span class="bot-tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid #134e48;border-radius:4px;padding:1px 5px;font-size:0.6rem;font-weight:500;">Bot</span></div>`;
         }
       } else if (msg.sender_type === 'agent') {
         senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;color:var(--accent);">Agent reply</div>`;
