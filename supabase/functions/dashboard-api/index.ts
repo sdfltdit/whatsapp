@@ -321,6 +321,86 @@ async function handleConversationStatus(req: Request): Promise<Response> {
   return json({ ok: true });
 }
 
+// ───────────────────────── Team: who handles a chat, and notes between staff ─────────────────────────
+const shortName = (a: { full_name?: string | null; email?: string | null }) =>
+  (a.full_name || String(a.email || "").split("@")[0] || "Staff").trim().slice(0, 60);
+
+// Staff who can work in the inbox, for the "Assign to" list. Names only, no emails.
+async function handleTeam(): Promise<Response> {
+  const { data, error } = await sb.from("staff_users").select("id, full_name, email, role, status, permissions").eq("status", "active");
+  if (error) return dbError(error);
+  const team = (data || [])
+    .filter((u: any) => u.role === "admin" || cleanPermissions(u.permissions).whatsapp === "edit")
+    .map((u: any) => ({ id: u.id, name: shortName(u) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return json(team);
+}
+
+async function handleAssign(req: Request, agent: Agent): Promise<Response> {
+  let body: { conversation_id?: string; staff_id?: string | null };
+  try { body = await req.json(); } catch { return json({ error: "Invalid request body" }, 400); }
+  if (!body.conversation_id) return json({ error: "conversation_id is required" }, 400);
+  let name = "";
+  if (body.staff_id) {
+    const { data: u } = await sb.from("staff_users").select("id, full_name, email, role, status, permissions").eq("id", body.staff_id).maybeSingle();
+    if (!u || u.status !== "active" || (u.role !== "admin" && cleanPermissions(u.permissions).whatsapp !== "edit")) {
+      return json({ error: "That person cannot reply in the inbox." }, 400);
+    }
+    name = shortName(u);
+  }
+  const { data: conv } = await sb.from("wa_conversations").select("id, assigned_to").eq("id", body.conversation_id).maybeSingle();
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  if ((conv.assigned_to || null) === (body.staff_id || null)) return json({ ok: true, unchanged: true });
+  const { error } = await sb.from("wa_conversations")
+    .update({ assigned_to: body.staff_id || null, assigned_at: body.staff_id ? new Date().toISOString() : null })
+    .eq("id", body.conversation_id);
+  if (error) return dbError(error);
+  const me = shortName(agent);
+  const text = !body.staff_id ? `${me} removed the assignment.` : body.staff_id === agent.id ? `${me} took this chat.` : `${me} assigned this chat to ${name}.`;
+  await sb.from("wa_messages").insert({
+    conversation_id: body.conversation_id, direction: "outbound", content: text,
+    message_type: "system", sender_type: "system", status: "sent", sent_at: new Date().toISOString(),
+  });
+  return json({ ok: true, assigned_to: body.staff_id || null, name });
+}
+
+async function handleGetNotes(url: URL): Promise<Response> {
+  const id = url.searchParams.get("conversation_id");
+  if (!id) return json({ error: "conversation_id is required" }, 400);
+  const { data, error } = await sb.from("wa_notes").select("id, staff_id, staff_name, body, created_at")
+    .eq("conversation_id", id).is("deleted_at", null).order("created_at", { ascending: true }).limit(200);
+  if (error) return dbError(error);
+  return json(data || []);
+}
+
+async function handleAddNote(req: Request, agent: Agent): Promise<Response> {
+  let body: { conversation_id?: string; body?: string };
+  try { body = await req.json(); } catch { return json({ error: "Invalid request body" }, 400); }
+  const text = String(body.body || "").trim();
+  if (!body.conversation_id || !text) return json({ error: "Write a note first." }, 400);
+  if (text.length > 2000) return json({ error: "Notes can be at most 2,000 characters." }, 400);
+  const { data: conv } = await sb.from("wa_conversations").select("id").eq("id", body.conversation_id).maybeSingle();
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  const { data, error } = await sb.from("wa_notes")
+    .insert({ conversation_id: body.conversation_id, staff_id: agent.id, staff_name: shortName(agent), body: text })
+    .select("id, staff_id, staff_name, body, created_at").single();
+  if (error) return dbError(error);
+  return json({ ok: true, note: data });
+}
+
+// Notes are removed from view, not erased, so the activity log still makes sense.
+async function handleDeleteNote(req: Request, agent: Agent): Promise<Response> {
+  let body: { id?: string };
+  try { body = await req.json(); } catch { return json({ error: "Invalid request body" }, 400); }
+  if (!body.id) return json({ error: "id is required" }, 400);
+  const { data: note } = await sb.from("wa_notes").select("id, staff_id, deleted_at").eq("id", body.id).maybeSingle();
+  if (!note || note.deleted_at) return json({ error: "Note not found" }, 404);
+  if (note.staff_id !== agent.id && agent.role !== "admin") return json({ error: "Only the person who wrote a note, or an admin, can remove it." }, 403);
+  const { error } = await sb.from("wa_notes").update({ deleted_at: new Date().toISOString() }).eq("id", body.id);
+  if (error) return dbError(error);
+  return json({ ok: true });
+}
+
 // ───────────────────────── Block and unblock ─────────────────────────
 // Blocking always stops the bot and every staff reply here. For WhatsApp it also asks Meta to
 // block the number, which stops their messages reaching us at all. Meta only allows that for
@@ -574,7 +654,7 @@ async function handleGetMessages(url: URL): Promise<Response> {
   const [{ data: lastIn }, { data: conv }] = await Promise.all([
     sb.from("wa_messages").select("sent_at").eq("conversation_id", conversationId).eq("direction", "inbound")
       .order("sent_at", { ascending: false }).limit(1).maybeSingle(),
-    sb.from("wa_conversations").select("id, status, bot_paused, is_blocked, channel, phone_number, contact_name").eq("id", conversationId).maybeSingle(),
+    sb.from("wa_conversations").select("id, status, bot_paused, is_blocked, channel, phone_number, contact_name, assigned_to, last_verified_customer_id").eq("id", conversationId).maybeSingle(),
   ]);
   if (!conv) return json({ error: "Conversation not found" }, 404);
   return json({ messages, has_more: hasMore, last_inbound_at: lastIn?.sent_at || null, conversation: conv });
@@ -959,6 +1039,7 @@ async function readBody<T>(req: Request): Promise<T | null> {
 // ───────────────────────── My account ─────────────────────────
 function handleMe(agent: Agent): Response {
   return json({
+    id: agent.id,
     email: agent.email,
     full_name: agent.full_name,
     role: agent.role,
@@ -1189,6 +1270,11 @@ const ROUTES: Record<string, Route> = {
   "POST /mark-read": { section: "whatsapp", level: "view", run: (r) => handleMarkRead(r) },
   "PATCH /conversation-status": { section: "whatsapp", level: "edit", run: (r) => handleConversationStatus(r) },
   "POST /conversation-block": { section: "whatsapp", level: "edit", run: (r) => handleBlock(r) },
+  "GET /team": { section: "whatsapp", level: "view", run: () => handleTeam() },
+  "POST /conversation-assign": { section: "whatsapp", level: "edit", run: (r, _u, a) => handleAssign(r, a) },
+  "GET /notes": { section: "whatsapp", level: "view", run: (_r, u) => handleGetNotes(u) },
+  "POST /notes": { section: "whatsapp", level: "edit", run: (r, _u, a) => handleAddNote(r, a) },
+  "POST /note-delete": { section: "whatsapp", level: "edit", run: (r, _u, a) => handleDeleteNote(r, a) },
   "PATCH /conversation-bot-pause": { section: "whatsapp", level: "edit", run: (r) => handleBotPauseToggle(r) },
   "POST /system-message": { section: "whatsapp", level: "edit", run: (r) => handleSystemMessage(r) },
   "PATCH /message-delete": { section: "whatsapp", level: "edit", run: (r) => handleDeleteMessage(r) },
@@ -1203,7 +1289,7 @@ const ROUTES: Record<string, Route> = {
 
 // Changes worth a line in the audit log. Message text is never stored.
 const AUDITED = new Set([
-  "PATCH /conversation-status", "POST /conversation-block", "PATCH /conversation-bot-pause", "PATCH /message-delete", "POST /send-text",
+  "PATCH /conversation-status", "POST /conversation-block", "POST /conversation-assign", "POST /notes", "POST /note-delete", "PATCH /conversation-bot-pause", "PATCH /message-delete", "POST /send-text",
   "POST /send-media", "POST /forward", "POST /conversation-delete", "PATCH /inquiries-status",
 ]);
 const OPEN_WHILE_PASSWORD_CHANGE = new Set(["GET /me", "POST /change-password"]);
@@ -1240,7 +1326,7 @@ serve(async (req: Request) => {
     if (AUDITED.has(key)) {
       try {
         const peek = await req.clone().json();
-        for (const field of ["conversation_id", "id", "status", "bot_paused", "blocked", "message_id"]) {
+        for (const field of ["conversation_id", "id", "status", "bot_paused", "blocked", "message_id", "staff_id"]) {
           if (peek && peek[field] !== undefined) auditBody[field] = peek[field];
         }
       } catch { auditBody = {}; }
