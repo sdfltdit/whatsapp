@@ -8,6 +8,12 @@
 // without a valid session sees the full dashboard flash for a moment before bouncing to login.
 if (!localStorage.getItem('sdf_session_token')) {
   window.location.replace('index.html');
+} else {
+  // Staff without inbox access, or who still have a temporary password, belong in the admin panel.
+  try {
+    const u = JSON.parse(localStorage.getItem('sdf_user') || '{}');
+    if (u.must_change_password || (u.permissions && !u.permissions.whatsapp)) window.location.replace('admin.html');
+  } catch (e) { /* stay on the inbox */ }
 }
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
@@ -373,6 +379,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
     <div class="sidebar-footer">
       <button class="icon-btn" id="install-app-btn" onclick="installApp()" style="display:none;">📲 Install app</button>
       <button class="icon-btn" onclick="refreshData()">↺ Refresh</button>
+      <button class="icon-btn" onclick="window.location.href='admin.html'">⚙ Admin panel</button>
       <button class="icon-btn" onclick="signOut()">→ Sign out</button>
     </div>
   </div>
@@ -562,6 +569,12 @@ async function authFetch(path, options = {}) {
     localStorage.removeItem('sdf_user');
     window.location.href = 'index.html';
     throw new Error('Session expired');
+  }
+  if (res.status === 403) {
+    try {
+      const info = await res.clone().json();
+      if (info.must_change_password) { window.location.href = 'admin.html#account'; throw new Error('Password change needed'); }
+    } catch (e) { if (e.message === 'Password change needed') throw e; }
   }
   return res;
 }

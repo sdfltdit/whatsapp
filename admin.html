@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://qxlwlevbmyyhuooulfza.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a0a0a">
+<title>SDF Clothing Admin Panel</title>
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="admin/admin.css">
+<script src="admin/guard.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+  <header class="topbar">
+    <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <div class="brand">
+      <img src="sdf.jpg" alt="" width="28" height="28">
+      <span>SDF Admin Panel</span>
+    </div>
+    <div class="who" id="who" aria-live="polite"></div>
+  </header>
+
+  <nav class="nav" id="nav" aria-label="Admin sections">
+    <ul>
+      <li><a href="#overview" data-view="overview">Overview</a></li>
+      <li data-needs="whatsapp"><a href="dashboard.html">WhatsApp inbox</a></li>
+      <li data-admin><a href="#staff" data-view="staff">Staff and access</a></li>
+      <li data-admin><a href="#audit" data-view="audit">Activity log</a></li>
+      <li><a href="#account" data-view="account">My account</a></li>
+    </ul>
+    <button class="link-btn" id="sign-out" type="button">Sign out</button>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1">
+    <div class="notice" id="notice" role="status" hidden></div>
+
+    <section class="view" id="view-overview" aria-labelledby="h-overview" hidden>
+      <h1 id="h-overview">Overview</h1>
+      <p class="muted">Today at a glance. Each card shows only the sections you can open.</p>
+      <div class="cards" id="overview-cards"></div>
+    </section>
+
+    <section class="view" id="view-staff" aria-labelledby="h-staff" hidden>
+      <div class="view-head">
+        <h1 id="h-staff">Staff and access</h1>
+        <button class="btn" id="add-staff-btn" type="button">Add staff</button>
+      </div>
+      <p class="muted">Each person signs in with their own email. Give them only the sections they need. Disabling someone signs them out at once.</p>
+      <div class="table-wrap" role="region" aria-label="Staff list" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">Name</th><th scope="col">Access</th><th scope="col">Two-step</th><th scope="col">Last sign-in</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody id="staff-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="view" id="view-audit" aria-labelledby="h-audit" hidden>
+      <h1 id="h-audit">Activity log</h1>
+      <p class="muted">Every sign-in, access change and edit, newest first. Passwords, codes and message text are never recorded.</p>
+      <div class="table-wrap" role="region" aria-label="Activity log" tabindex="0">
+        <table class="table">
+          <thead>
+            <tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Record</th><th scope="col">IP address</th></tr>
+          </thead>
+          <tbody id="audit-rows"></tbody>
+        </table>
+      </div>
+      <button class="btn btn--ghost" id="audit-more" type="button" hidden>Load older entries</button>
+    </section>
+
+    <section class="view" id="view-account" aria-labelledby="h-account" hidden>
+      <h1 id="h-account">My account</h1>
+      <p class="muted" id="account-intro"></p>
+
+      <div class="panel">
+        <h2>Change password</h2>
+        <form id="password-form" novalidate>
+          <div class="field">
+            <label for="pw-current">Current password</label>
+            <input id="pw-current" type="password" autocomplete="current-password" required>
+          </div>
+          <div class="field">
+            <label for="pw-next">New password</label>
+            <input id="pw-next" type="password" autocomplete="new-password" minlength="12" required aria-describedby="pw-hint">
+            <p class="hint" id="pw-hint">At least 12 characters. A short sentence you can remember works well.</p>
+          </div>
+          <div class="field">
+            <label for="pw-repeat">New password again</label>
+            <input id="pw-repeat" type="password" autocomplete="new-password" required>
+          </div>
+          <p class="error" id="pw-error" role="alert"></p>
+          <button class="btn" type="submit">Save new password</button>
+        </form>
+      </div>
+
+      <div class="panel" id="two-step-panel">
+        <h2>Two-step sign-in</h2>
+        <p id="two-step-status"></p>
+        <button class="btn" id="two-step-start" type="button" hidden>Turn on two-step sign-in</button>
+        <div id="two-step-setup" hidden>
+          <ol class="steps">
+            <li>Open Google Authenticator, Microsoft Authenticator or another authenticator app on your phone.</li>
+            <li>Scan this code, or type the key below into the app.</li>
+            <li>Enter the 6-digit code the app shows.</li>
+          </ol>
+          <img id="two-step-qr" alt="QR code for your authenticator app" width="200" height="200">
+          <p class="key">Key: <code id="two-step-key"></code></p>
+          <form id="two-step-form" novalidate>
+            <div class="field">
+              <label for="two-step-code">6-digit code</label>
+              <input id="two-step-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+            </div>
+            <p class="error" id="two-step-error" role="alert"></p>
+            <button class="btn" type="submit">Confirm and turn on</button>
+          </form>
+        </div>
+        <div id="backup-box" hidden>
+          <p><strong>Save these backup codes now.</strong> Each one works once if you lose your phone. They will not be shown again.</p>
+          <ul class="codes" id="backup-codes"></ul>
+          <button class="btn btn--ghost" id="backup-copy" type="button">Copy codes</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Devices</h2>
+        <p>Signed in on a phone or computer you no longer use? Sign out everywhere, then sign in again here.</p>
+        <button class="btn btn--danger" id="sign-out-all" type="button">Sign out everywhere</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="staff-dialog" aria-labelledby="staff-dialog-title">
+  <form id="staff-form" method="dialog" novalidate>
+    <h2 id="staff-dialog-title">Add staff</h2>
+    <div class="field">
+      <label for="staff-name">Full name</label>
+      <input id="staff-name" autocomplete="off" maxlength="80" required>
+    </div>
+    <div class="field" id="staff-email-field">
+      <label for="staff-email">Work email</label>
+      <input id="staff-email" type="email" autocomplete="off" maxlength="254" required>
+    </div>
+    <fieldset class="perm">
+      <legend>Access by section</legend>
+      <div id="perm-grid"></div>
+    </fieldset>
+    <p class="error" id="staff-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+      <button class="btn" type="submit" id="staff-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="secret-dialog" aria-labelledby="secret-title">
+  <h2 id="secret-title">Temporary password</h2>
+  <p id="secret-text"></p>
+  <p class="secret"><code id="secret-value"></code></p>
+  <p class="muted">It is shown only once. Give it to the person directly, not by email. They must choose their own password when they first sign in.</p>
+  <div class="dialog-actions">
+    <button class="btn btn--ghost" type="button" id="secret-copy">Copy</button>
+    <button class="btn" type="button" data-close>Done</button>
+  </div>
+</dialog>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Are you sure?</h2>
+  <p id="confirm-text"></p>
+  <div class="dialog-actions">
+    <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+    <button class="btn btn--danger" type="button" id="confirm-yes">Yes</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/qrcode.js"></script>
+<script src="admin/admin.js"></script>
+</body>
+</html>

@@ -7,8 +7,16 @@
 // jumps to the dashboard a moment later, causing a visible "flash" of the login screen every
 // time the app opens. Using replace() (not href) so the login page isn't left in browser
 // history — pressing back from the dashboard won't loop back through it.
+function sdfLanding() {
+  try {
+    const u = JSON.parse(localStorage.getItem('sdf_user') || '{}');
+    if (u.must_change_password || u.role === 'admin') return 'admin.html';
+    if (u.permissions && !u.permissions.whatsapp) return 'admin.html';
+  } catch (e) { return 'admin.html'; }
+  return 'dashboard.html';
+}
 if (localStorage.getItem('sdf_session_token')) {
-  window.location.replace('dashboard.html');
+  window.location.replace(sdfLanding());
 }
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
@@ -240,6 +248,12 @@ if (localStorage.getItem('sdf_session_token')) {
     <input type="password" id="password" placeholder="••••••••" autocomplete="current-password">
   </div>
 
+  <div class="form-group" id="code-group" style="display:none;">
+    <label for="code">6-digit code from your authenticator app</label>
+    <input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="123456">
+    <div style="font-size:0.75rem;color:#a3a3a3;margin-top:4px;">Lost your phone? Enter one of your backup codes instead.</div>
+  </div>
+
   <button class="btn" id="login-btn" onclick="handleLogin()">
     <div class="btn-inner">
       <div class="spinner" id="spinner"></div>
@@ -272,18 +286,17 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-// Check if already logged in
-if (localStorage.getItem('sdf_session_token')) {
-  window.location.href = 'dashboard.html';
-}
-
 document.getElementById('password').addEventListener('keydown', e => {
+  if (e.key === 'Enter') handleLogin();
+});
+document.getElementById('code').addEventListener('keydown', e => {
   if (e.key === 'Enter') handleLogin();
 });
 
 async function handleLogin() {
   const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
+  const code = document.getElementById('code').value.trim();
   const btn = document.getElementById('login-btn');
   const spinner = document.getElementById('spinner');
   const btnText = document.getElementById('btn-text');
@@ -304,9 +317,16 @@ async function handleLogin() {
     const res = await fetch(`${DASHBOARD_API_URL}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, code })
     });
     const data = await res.json();
+
+    if (res.ok && data.need_code) {
+      document.getElementById('code-group').style.display = 'block';
+      document.getElementById('code').focus();
+      showError('Enter the code from your authenticator app.');
+      return;
+    }
 
     if (!res.ok || !data.token) {
       showError(data.error || 'Incorrect email or password.');
@@ -318,7 +338,16 @@ async function handleLogin() {
     localStorage.setItem('sdf_session_token', data.token);
     localStorage.setItem('sdf_user', JSON.stringify(data.user));
 
-    window.location.href = 'dashboard.html';
+    // Learn which sections this person can open, then send them to the right place.
+    try {
+      const me = await fetch(`${DASHBOARD_API_URL}/me`, { headers: { Authorization: `Bearer ${data.token}` } });
+      if (me.ok) {
+        const m = await me.json();
+        localStorage.setItem('sdf_user', JSON.stringify({ email: m.email, full_name: m.full_name, role: m.role, permissions: m.permissions, must_change_password: m.must_change_password }));
+      }
+    } catch (e) { /* the landing check falls back to the panel */ }
+
+    window.location.href = sdfLanding();
 
   } catch (err) {
     showError('Connection error. Please try again.');
