@@ -235,10 +235,25 @@ async function handleGetConversations(url: URL): Promise<Response> {
     .order("created_at", { ascending: false });
 
   if (q) query = query.or(`contact_name.ilike.%${q}%,phone_number.ilike.%${q}%,last_message.ilike.%${q}%`);
+  // Tab filters, so a tab shows every matching chat and not only those among the newest 100.
+  const status = url.searchParams.get("status") || "";
+  if (["open", "escalated", "missed", "resolved", "blocked"].includes(status)) query = query.eq("status", status);
+  if (url.searchParams.get("human") === "1") query = query.eq("bot_paused", true).neq("status", "blocked");
 
   const { data, error } = await query.range(offset, offset + limit - 1);
   if (error) return dbError(error);
-  return json(data || []);
+  const rows = (data || []) as Record<string, unknown>[];
+
+  // Unread = customer messages not yet opened in the inbox (the webhook stores them as "received").
+  if (rows.length) {
+    const { data: unread } = await sb.from("wa_messages").select("conversation_id")
+      .in("conversation_id", rows.map((r) => r.id as string))
+      .eq("direction", "inbound").eq("status", "received").limit(5000);
+    const counts = new Map<string, number>();
+    for (const m of (unread || []) as { conversation_id: string }[]) counts.set(m.conversation_id, (counts.get(m.conversation_id) || 0) + 1);
+    for (const r of rows) r.unread_count = counts.get(r.id as string) || 0;
+  }
+  return json(rows);
 }
 
 // Real counts straight from the DB (not limited by the 100-row conversation list).
@@ -271,6 +286,7 @@ async function handleStats(): Promise<Response> {
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const { data: recent } = await sb.from("wa_messages")
       .select("conversation_id, direction, sent_at")
+      .neq("message_type", "system")
       .gte("sent_at", since)
       .order("sent_at", { ascending: false })
       .limit(5000);
@@ -278,7 +294,7 @@ async function handleStats(): Promise<Response> {
     for (const m of (recent || []) as any[]) if (!latest.has(m.conversation_id)) latest.set(m.conversation_id, m.direction);
     const candidates = [...latest.entries()].filter(([, d]) => d === "inbound").map(([id]) => id).slice(0, 200);
     if (candidates.length) {
-      const { data: convs } = await sb.from("wa_conversations").select("id, status, muted").in("id", candidates);
+      const { data: convs } = await sb.from("wa_conversations").select("id, status").in("id", candidates);
       needsReplyIds = (convs || []).filter((c: any) => c.status !== "resolved" && c.status !== "blocked").map((c: any) => c.id);
     }
   } catch (e) { console.error("needs-reply calc failed:", e); }
@@ -296,18 +312,103 @@ async function handleConversationStatus(req: Request): Promise<Response> {
   const { conversation_id, status } = body;
   const ALLOWED = ["open", "bot", "escalated", "missed", "resolved", "blocked"];
   if (!conversation_id || !status || !ALLOWED.includes(status)) return json({ error: "Invalid conversation_id or status" }, 400);
+  if (status === "blocked") return await setBlocked(conversation_id, true);
+  const { data: conv } = await sb.from("wa_conversations").select("status").eq("id", conversation_id).maybeSingle();
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  if (conv.status === "blocked") return json({ error: "This contact is blocked. Unblock them first." }, 409);
   const { error } = await sb.from("wa_conversations").update({ status }).eq("id", conversation_id);
   if (error) return dbError(error);
   return json({ ok: true });
 }
 
-async function handleMuteConversation(req: Request): Promise<Response> {
-  let body: { conversation_id?: string; muted?: boolean };
+// ───────────────────────── Block and unblock ─────────────────────────
+// Blocking always stops the bot and every staff reply here. For WhatsApp it also asks Meta to
+// block the number, which stops their messages reaching us at all. Meta only allows that for
+// someone who wrote in the last 24 hours, so outside that window the block is ours alone and
+// their messages still arrive and are kept (the bot and staff stay silent).
+async function handleBlock(req: Request): Promise<Response> {
+  let body: { conversation_id?: string; blocked?: boolean };
   try { body = await req.json(); } catch { return json({ error: "Invalid request body" }, 400); }
-  if (!body.conversation_id) return json({ error: "conversation_id is required" }, 400);
-  const { error } = await sb.from("wa_conversations").update({ muted: !!body.muted }).eq("id", body.conversation_id);
+  if (!body.conversation_id || typeof body.blocked !== "boolean") return json({ error: "conversation_id and blocked (true or false) are required" }, 400);
+  return await setBlocked(body.conversation_id, body.blocked);
+}
+
+async function setBlocked(conversationId: string, blocked: boolean): Promise<Response> {
+  const { data: conv } = await sb.from("wa_conversations").select("id, phone_number, channel, status, is_blocked").eq("id", conversationId).maybeSingle();
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  const onWhatsApp = conv.channel !== "facebook" && !!conv.phone_number;
+  const wasBlocked = conv.status === "blocked";
+  const wasMetaBlocked = !!conv.is_blocked;
+
+  let meta = "not_whatsapp";
+  if (onWhatsApp && (blocked ? !conv.is_blocked : conv.is_blocked)) {
+    try {
+      const res = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/block_users`, {
+        method: blocked ? "POST" : "DELETE",
+        headers: { Authorization: `Bearer ${WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", block_users: [{ user: conv.phone_number }] }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const failed = data?.block_users?.failed_users || data?.error?.error_data?.details?.failed_users || [];
+      const detail = JSON.stringify(data?.error || failed || "");
+      if (res.ok && !failed.length) meta = blocked ? "blocked" : "unblocked";
+      else if (blocked && /24 hours|re-engagement/i.test(detail)) meta = "outside_window";
+      else { meta = "failed"; console.error("block_users failed:", res.status, detail.slice(0, 300)); }
+    } catch (e) {
+      meta = "failed";
+      console.error("block_users error:", e);
+    }
+  } else if (onWhatsApp) {
+    meta = blocked ? "blocked" : "unblocked";
+  }
+
+  const metaBlocked = blocked ? meta === "blocked" : meta === "failed" ? wasMetaBlocked : false;
+  const update: Record<string, unknown> = { is_blocked: metaBlocked };
+  if (blocked) update.status = "blocked";
+  else if (wasBlocked) update.status = "open";
+  const { error } = await sb.from("wa_conversations").update(update).eq("id", conversationId);
   if (error) return dbError(error);
-  return json({ ok: true });
+
+  const note = blocked
+    ? meta === "blocked" ? "Contact blocked. WhatsApp will not deliver their messages, and the bot and staff will not reply."
+      : meta === "outside_window" ? "Contact blocked here. The bot and staff will not reply. WhatsApp could not block the number itself because they have not written in the last 24 hours, so any new message still arrives."
+      : meta === "failed" ? "Contact blocked here. The bot and staff will not reply. WhatsApp did not accept the block, so any new message still arrives."
+      : "Contact blocked. The bot and staff will not reply."
+    : "Contact unblocked. The bot and staff can reply again.";
+  // A note only when something changed: blocked or unblocked here, or WhatsApp newly accepted a block.
+  if (blocked !== wasBlocked || (blocked && metaBlocked && !wasMetaBlocked)) {
+    await sb.from("wa_messages").insert({
+      conversation_id: conversationId, direction: "outbound", content: note,
+      message_type: "system", sender_type: "system", status: "sent", sent_at: new Date().toISOString(),
+    });
+  }
+  return json({ ok: true, blocked, whatsapp: meta, whatsapp_blocked: metaBlocked });
+}
+
+// Sending to a blocked contact is refused here, not just hidden in the inbox.
+function blockedReply(conv: { status?: string } | null): Response | null {
+  return conv?.status === "blocked" ? json({ error: "This contact is blocked. Unblock them to send a message." }, 409) : null;
+}
+
+// Plain reasons for the Graph API errors staff actually meet when sending.
+function graphError(data: any, fallback: string): string {
+  const code = Number(data?.error?.code || 0);
+  const reasons: Record<number, string> = {
+    131047: "More than 24 hours have passed since the customer's last message. WhatsApp only allows an approved template now, so ask them to message us first.",
+    131026: "WhatsApp could not deliver this. The number may not use WhatsApp, or their app may be too old.",
+    131051: "WhatsApp does not support this kind of message.",
+    131052: "WhatsApp could not download the file. Please try again.",
+    131053: "WhatsApp could not use this file. Check that it is a JPG or PNG photo, an MP4 video, or a normal document.",
+    131056: "Too many messages to this number in a short time. Wait a minute and try again.",
+    131048: "WhatsApp is limiting messages from our number for now. Try again later.",
+    130429: "WhatsApp is busy. Try again in a moment.",
+    131049: "WhatsApp chose not to deliver this message to keep the customer's experience good. Try again later.",
+    131031: "Our WhatsApp account is locked. Tell the admin.",
+    190: "The WhatsApp connection needs to be renewed. Tell the admin.",
+    368: "Our WhatsApp number is temporarily restricted. Tell the admin.",
+    100: "WhatsApp refused the message details. Please try again.",
+  };
+  return reasons[code] || data?.error?.error_user_msg || data?.error?.message || fallback;
 }
 
 // "Push to human" toggle — when ON, the whatsapp-webhook function stops generating/sending any
@@ -433,17 +534,33 @@ async function handleFcmUnregister(req: Request): Promise<Response> {
 }
 
 // ───────────────────────── Messages ─────────────────────────
+// Newest messages first from the database, returned oldest-to-newest. With format=2 the reply also
+// says whether older messages exist (load them with before=<oldest sent_at>), when the customer last
+// wrote (WhatsApp and Messenger only allow free replies for 24 hours after that) and the chat's state.
 async function handleGetMessages(url: URL): Promise<Response> {
   const conversationId = url.searchParams.get("conversation_id");
   if (!conversationId) return json({ error: "conversation_id is required" }, 400);
-  const { data, error } = await sb
-    .from("wa_messages")
-    .select("*")
-    .eq("conversation_id", conversationId)
-    .order("sent_at", { ascending: true })
-    .limit(300);
+  const v2 = url.searchParams.get("format") === "2";
+  const limit = v2 ? Math.min(Math.max(parseInt(url.searchParams.get("limit") || "80") || 80, 1), 200) : 300;
+  const before = url.searchParams.get("before") || "";
+  if (before && isNaN(Date.parse(before))) return json({ error: "before must be a date" }, 400);
+
+  let query = sb.from("wa_messages").select("*").eq("conversation_id", conversationId);
+  if (before) query = query.lt("sent_at", before);
+  const { data, error } = await query.order("sent_at", { ascending: false }).limit(limit + 1);
   if (error) return dbError(error);
-  return json(data || []);
+  const rows = (data || []) as Record<string, unknown>[];
+  const hasMore = rows.length > limit;
+  const messages = rows.slice(0, limit).reverse();
+  if (!v2) return json(messages);
+
+  const [{ data: lastIn }, { data: conv }] = await Promise.all([
+    sb.from("wa_messages").select("sent_at").eq("conversation_id", conversationId).eq("direction", "inbound")
+      .order("sent_at", { ascending: false }).limit(1).maybeSingle(),
+    sb.from("wa_conversations").select("id, status, bot_paused, is_blocked, channel, phone_number, contact_name").eq("id", conversationId).maybeSingle(),
+  ]);
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  return json({ messages, has_more: hasMore, last_inbound_at: lastIn?.sent_at || null, conversation: conv });
 }
 
 async function handleSystemMessage(req: Request): Promise<Response> {
@@ -474,7 +591,11 @@ async function handleMarkRead(req: Request): Promise<Response> {
 
   // Read receipts are a WhatsApp feature — skip Facebook chats (their message ids are not WhatsApp ids)
   const { data: convRow } = await sb.from("wa_conversations").select("channel").eq("id", body.conversation_id).maybeSingle();
-  if (convRow?.channel === "facebook") return json({ ok: true });
+  if (convRow?.channel === "facebook") {
+    await sb.from("wa_messages").update({ status: "read" })
+      .eq("conversation_id", body.conversation_id).eq("direction", "inbound").eq("status", "received");
+    return json({ ok: true });
+  }
 
   // Marking the newest message as read marks every earlier one read on WhatsApp too,
   // so one receipt is enough. The rows are then stored as read, so they are never sent again.
@@ -496,9 +617,9 @@ async function handleMarkRead(req: Request): Promise<Response> {
         body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: newest.wa_message_id }),
       });
     } catch { /* best-effort */ }
-    await sb.from("wa_messages").update({ status: "read" })
-      .eq("conversation_id", body.conversation_id).eq("direction", "inbound").eq("status", "received");
   }
+  await sb.from("wa_messages").update({ status: "read" })
+    .eq("conversation_id", body.conversation_id).eq("direction", "inbound").eq("status", "received");
   return json({ ok: true });
 }
 
@@ -515,8 +636,8 @@ async function sendFacebookText(conversation_id: string, psid: string, text: str
   });
   const data = await fbRes.json().catch(() => ({}));
   if (!fbRes.ok) {
-    const hint = data?.error?.code === 10 ? " (customer's last message was probably more than 24 hours ago)" : "";
-    return json({ error: (data?.error?.message || "Facebook send failed") + hint }, 502);
+    const outside = data?.error?.code === 10 || data?.error?.error_subcode === 2018278;
+    return json({ error: outside ? "More than 24 hours have passed since the customer's last message, so Facebook will not deliver a reply. Ask them to message us first." : (data?.error?.message || "Facebook did not accept the message. Please try again.") }, 502);
   }
   await sb.from("wa_messages").insert({
     conversation_id, direction: "outbound", content: text, message_type: "text",
@@ -531,10 +652,13 @@ async function handleSendText(req: Request, agent: { email: string }): Promise<R
   let body: { conversation_id?: string; text?: string; reply_to?: { id: string; wa_message_id?: string; content?: string; sender_label?: string } };
   try { body = await req.json(); } catch { return json({ error: "Invalid request body" }, 400); }
   const { conversation_id, text, reply_to } = body;
-  if (!conversation_id || !text) return json({ error: "conversation_id and text are required" }, 400);
+  if (!conversation_id || !text?.trim()) return json({ error: "conversation_id and text are required" }, 400);
+  if (text.length > 4096) return json({ error: "WhatsApp messages can be at most 4,096 characters. Please split it." }, 400);
 
-  const { data: conv } = await sb.from("wa_conversations").select("phone_number, channel").eq("id", conversation_id).maybeSingle();
+  const { data: conv } = await sb.from("wa_conversations").select("phone_number, channel, status").eq("id", conversation_id).maybeSingle();
   if (!conv?.phone_number) return json({ error: "Conversation has no phone number" }, 404);
+  const refused = blockedReply(conv);
+  if (refused) return refused;
 
   // Facebook chats go through the Messenger Send API instead of WhatsApp
   if (conv.channel === "facebook") return await sendFacebookText(conversation_id, conv.phone_number, text);
@@ -549,7 +673,7 @@ async function handleSendText(req: Request, agent: { email: string }): Promise<R
   });
   if (!waRes.ok) {
     const err = await waRes.json().catch(() => ({}));
-    return json({ error: err?.error?.message || "WhatsApp send failed" }, 502);
+    return json({ error: graphError(err, "WhatsApp did not accept the message. Please try again.") }, 502);
   }
   const result = await waRes.json();
   const waMsgId = result?.messages?.[0]?.id || null;
@@ -560,60 +684,104 @@ async function handleSendText(req: Request, agent: { email: string }): Promise<R
   };
   if (reply_to) { row.reply_to_id = reply_to.id; row.reply_preview = reply_to.content; row.reply_sender = reply_to.sender_label; }
 
-  await sb.from("wa_messages").insert(row);
+  const { data: saved } = await sb.from("wa_messages").insert(row).select().single();
   await sb.from("wa_conversations").update({ last_message: text, last_message_at: new Date().toISOString() }).eq("id", conversation_id);
 
-  return json({ ok: true });
+  return json({ ok: true, message: saved || null });
 }
 
-// ───────────────────────── Send media reply (agent uploads image/video/document) ─────────────────────────
+// ───────────────────────── Send media reply (agent uploads image/video/audio/document) ─────────────────────────
+// WhatsApp accepts only these formats. The inbox converts other photos to JPG and voice notes to Ogg Opus
+// before upload, so anything else reaching here is refused with a plain reason.
+const MEDIA_TYPES: Record<string, string[]> = {
+  image: ["image/jpeg", "image/png"],
+  video: ["video/mp4", "video/3gpp"],
+  audio: ["audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "audio/amr"],
+};
+const MEDIA_BUCKET = "wa-media";
+
 async function handleSendMedia(req: Request): Promise<Response> {
-  const formData = await req.formData();
+  let formData: FormData;
+  try { formData = await req.formData(); } catch { return json({ error: "The file did not arrive. Please try again." }, 400); }
   const file = formData.get("file") as File | null;
   const conversationId = formData.get("conversation_id") as string | null;
   const kind = (formData.get("kind") as string | null) || "document";
-  const caption = (formData.get("caption") as string | null) || "";
+  const caption = ((formData.get("caption") as string | null) || "").trim().slice(0, 1024);
+  const replyWaId = (formData.get("reply_wa_id") as string | null) || "";
+  const replyId = (formData.get("reply_id") as string | null) || "";
+  const replyPreview = ((formData.get("reply_preview") as string | null) || "").slice(0, 200);
+  const replySender = ((formData.get("reply_sender") as string | null) || "").slice(0, 80);
   if (!file || !conversationId) return json({ error: "file and conversation_id are required" }, 400);
   if (!MEDIA_LIMITS[kind]) return json({ error: "Unsupported file type" }, 400);
+  if (!file.size) return json({ error: "This file is empty." }, 400);
   if (file.size > MEDIA_LIMITS[kind]) return json({ error: `This ${kind} is larger than WhatsApp allows (${Math.round(MEDIA_LIMITS[kind] / 1024 / 1024)} MB).` }, 413);
+  const mime = (file.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  if (MEDIA_TYPES[kind] && !MEDIA_TYPES[kind].includes(mime)) {
+    return json({ error: kind === "image" ? "WhatsApp only takes JPG or PNG photos." : kind === "video" ? "WhatsApp only takes MP4 or 3GP videos." : "WhatsApp does not take this audio format." }, 415);
+  }
+  const fileName = (file.name || `${kind}`).replace(/[\\/\u0000-\u001f<>:"|?*]+/g, " ").trim().slice(0, 120) || kind;
 
-  const { data: conv } = await sb.from("wa_conversations").select("phone_number, channel").eq("id", conversationId).maybeSingle();
+  const { data: conv } = await sb.from("wa_conversations").select("phone_number, channel, status").eq("id", conversationId).maybeSingle();
   if (!conv?.phone_number) return json({ error: "Conversation has no phone number" }, 404);
   if (conv.channel === "facebook") return json({ error: "Files can't be sent to Facebook chats yet" }, 400);
+  const refused = blockedReply(conv);
+  if (refused) return refused;
 
+  const bytes = new Uint8Array(await file.arrayBuffer());
   const uploadForm = new FormData();
-  uploadForm.append("file", file);
+  uploadForm.append("file", new Blob([bytes], { type: mime }), fileName);
   uploadForm.append("messaging_product", "whatsapp");
-  uploadForm.append("type", file.type);
-
+  uploadForm.append("type", mime);
   const uploadRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/media`, {
     method: "POST",
     headers: { Authorization: `Bearer ${WA_ACCESS_TOKEN}` },
     body: uploadForm,
   });
-  if (!uploadRes.ok) return json({ error: "Media upload to WhatsApp failed" }, 502);
+  if (!uploadRes.ok) {
+    const err = await uploadRes.json().catch(() => ({}));
+    console.error("media upload failed:", JSON.stringify(err).slice(0, 300));
+    return json({ error: graphError(err, "WhatsApp did not accept this file. Please check its format.") }, 502);
+  }
   const { id: mediaId } = await uploadRes.json();
 
-  const msgBody: Record<string, unknown> = { messaging_product: "whatsapp", to: conv.phone_number, type: kind };
-  msgBody[kind] = kind === "document"
-    ? { id: mediaId, filename: file.name, ...(caption ? { caption } : {}) }
-    : { id: mediaId, ...(caption ? { caption } : {}) };
+  const media: Record<string, unknown> = { id: mediaId };
+  if (kind === "document") media.filename = fileName;
+  if (caption && kind !== "audio") media.caption = caption;
+  if (kind === "audio" && mime === "audio/ogg") media.voice = true;
+  const msgBody: Record<string, unknown> = { messaging_product: "whatsapp", to: conv.phone_number, type: kind, [kind]: media };
+  if (replyWaId) msgBody.context = { message_id: replyWaId };
 
   const waRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify(msgBody),
   });
-  if (!waRes.ok) return json({ error: "WhatsApp send failed" }, 502);
+  if (!waRes.ok) {
+    const err = await waRes.json().catch(() => ({}));
+    return json({ error: graphError(err, "WhatsApp did not accept the file. Please try again.") }, 502);
+  }
   const result = await waRes.json();
 
-  await sb.from("wa_messages").insert({
-    conversation_id: conversationId, direction: "outbound", content: caption || file.name, message_type: kind,
-    wa_message_id: result?.messages?.[0]?.id || null, status: "sent", sender_type: "agent", sent_at: new Date().toISOString(),
-  });
-  await sb.from("wa_conversations").update({ last_message: `[${kind}] ${caption || file.name}`, last_message_at: new Date().toISOString() }).eq("id", conversationId);
+  // Keep our own copy so the inbox can show what was sent, the same way it shows what customers send.
+  let mediaUrl: string | null = null;
+  const ext = (fileName.includes(".") ? fileName.split(".").pop()! : mime.split("/")[1] || "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
+  const path = `sent/${crypto.randomUUID()}.${ext}`;
+  const { error: storeErr } = await sb.storage.from(MEDIA_BUCKET).upload(path, bytes, { contentType: mime, upsert: false });
+  if (storeErr) console.error("storing sent media failed:", storeErr.message);
+  else mediaUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(path).data?.publicUrl || null;
 
-  return json({ ok: true });
+  // Documents keep their file name on the first line and any caption after it.
+  const content = kind === "document" ? (caption ? `${fileName}\n${caption}` : fileName) : caption;
+  const row: Record<string, unknown> = {
+    conversation_id: conversationId, direction: "outbound", content, message_type: kind, media_url: mediaUrl,
+    wa_message_id: result?.messages?.[0]?.id || null, status: "sent", sender_type: "agent", sent_at: new Date().toISOString(),
+  };
+  if (replyId) { row.reply_to_id = replyId; row.reply_preview = replyPreview; row.reply_sender = replySender; }
+  const { data: saved } = await sb.from("wa_messages").insert(row).select().single();
+  const label = { image: "Photo", video: "Video", audio: "Voice note", document: "Document" }[kind] || kind;
+  await sb.from("wa_conversations").update({ last_message: `[${kind}] ${caption || (kind === "document" ? fileName : label)}`, last_message_at: new Date().toISOString() }).eq("id", conversationId);
+
+  return json({ ok: true, message: saved || null });
 }
 
 // ───────────────────────── Forward a message to another conversation ─────────────────────────
@@ -624,9 +792,12 @@ async function handleForward(req: Request): Promise<Response> {
   if (!message_id || !target_conversation_id) return json({ error: "message_id and target_conversation_id are required" }, 400);
 
   const { data: msg } = await sb.from("wa_messages").select("*").eq("id", message_id).maybeSingle();
-  const { data: target } = await sb.from("wa_conversations").select("phone_number, channel").eq("id", target_conversation_id).maybeSingle();
+  const { data: target } = await sb.from("wa_conversations").select("phone_number, channel, status").eq("id", target_conversation_id).maybeSingle();
   if (!msg || !target?.phone_number) return json({ error: "Message or target conversation not found" }, 404);
   if (target.channel === "facebook") return json({ error: "Forwarding to Facebook chats is not supported yet" }, 400);
+  if (msg.is_deleted || ["system", "reaction"].includes(msg.message_type)) return json({ error: "This message cannot be forwarded." }, 400);
+  const refused = blockedReply(target);
+  if (refused) return refused;
 
   let waRes: Response;
   if (msg.message_type === "text" || !msg.media_url) {
@@ -637,14 +808,18 @@ async function handleForward(req: Request): Promise<Response> {
     });
   } else {
     const waBody: Record<string, unknown> = { messaging_product: "whatsapp", to: target.phone_number, type: msg.message_type };
-    waBody[msg.message_type] = { link: msg.media_url };
+    const docName = msg.message_type === "document" ? String(msg.content || "document").split("\n")[0] : "";
+    waBody[msg.message_type] = msg.message_type === "document" ? { link: msg.media_url, filename: docName } : { link: msg.media_url };
     waRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify(waBody),
     });
   }
-  if (!waRes.ok) return json({ error: "Forward failed" }, 502);
+  if (!waRes.ok) {
+    const err = await waRes.json().catch(() => ({}));
+    return json({ error: graphError(err, "WhatsApp did not accept the forwarded message.") }, 502);
+  }
   const result = await waRes.json();
 
   await sb.from("wa_messages").insert({
@@ -652,6 +827,7 @@ async function handleForward(req: Request): Promise<Response> {
     media_url: msg.media_url || null, wa_message_id: result?.messages?.[0]?.id || null, status: "sent",
     sender_type: "agent", is_forwarded: true, sent_at: new Date().toISOString(),
   });
+  await sb.from("wa_conversations").update({ last_message: msg.message_type === "text" ? msg.content : `[${msg.message_type}] ${String(msg.content || "").split("\n")[0]}`, last_message_at: new Date().toISOString() }).eq("id", target_conversation_id);
 
   return json({ ok: true });
 }
@@ -992,7 +1168,7 @@ const ROUTES: Record<string, Route> = {
   "GET /messages": { section: "whatsapp", level: "view", run: (_r, u) => handleGetMessages(u) },
   "POST /mark-read": { section: "whatsapp", level: "view", run: (r) => handleMarkRead(r) },
   "PATCH /conversation-status": { section: "whatsapp", level: "edit", run: (r) => handleConversationStatus(r) },
-  "PATCH /conversation-mute": { section: "whatsapp", level: "edit", run: (r) => handleMuteConversation(r) },
+  "POST /conversation-block": { section: "whatsapp", level: "edit", run: (r) => handleBlock(r) },
   "PATCH /conversation-bot-pause": { section: "whatsapp", level: "edit", run: (r) => handleBotPauseToggle(r) },
   "POST /system-message": { section: "whatsapp", level: "edit", run: (r) => handleSystemMessage(r) },
   "PATCH /message-delete": { section: "whatsapp", level: "edit", run: (r) => handleDeleteMessage(r) },
@@ -1007,7 +1183,7 @@ const ROUTES: Record<string, Route> = {
 
 // Changes worth a line in the audit log. Message text is never stored.
 const AUDITED = new Set([
-  "PATCH /conversation-status", "PATCH /conversation-bot-pause", "PATCH /message-delete", "POST /send-text",
+  "PATCH /conversation-status", "POST /conversation-block", "PATCH /conversation-bot-pause", "PATCH /message-delete", "POST /send-text",
   "POST /send-media", "POST /forward", "POST /conversation-delete", "PATCH /inquiries-status",
 ]);
 const OPEN_WHILE_PASSWORD_CHANGE = new Set(["GET /me", "POST /change-password"]);
@@ -1044,7 +1220,7 @@ serve(async (req: Request) => {
     if (AUDITED.has(key)) {
       try {
         const peek = await req.clone().json();
-        for (const field of ["conversation_id", "id", "status", "bot_paused", "message_id"]) {
+        for (const field of ["conversation_id", "id", "status", "bot_paused", "blocked", "message_id"]) {
           if (peek && peek[field] !== undefined) auditBody[field] = peek[field];
         }
       } catch { auditBody = {}; }
