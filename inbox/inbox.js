@@ -158,9 +158,12 @@
     return x % n;
   }
 
+  // Some people set a WhatsApp name made only of invisible characters (such as the Hangul filler).
+  const visibleName = (name) => String(name || '').replace(/[\s\u115F\u1160\u3164\uFFA0\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]+/g, ' ').trim();
+
   function displayName(c) {
     if (!c) return 'Unknown';
-    if (c.contact_name) return c.contact_name;
+    if (visibleName(c.contact_name)) return visibleName(c.contact_name);
     if (isHiddenNumber(c)) return 'WhatsApp user';
     if (c.phone_number && c.channel !== 'facebook') return `+${String(c.phone_number).replace(/^\+/, '')}`;
     return c.channel === 'facebook' ? 'Facebook user' : 'Unknown';
@@ -168,7 +171,7 @@
 
   function avatar(c, size) {
     const name = displayName(c);
-    const letters = (name.match(/\p{L}+/gu) || []).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    const letters = (name.match(/\p{L}+/gu) || []).slice(0, 2).map((w) => Array.from(w)[0]).join('').toUpperCase();
     const el = h('span', { class: `avatar ${size ? 'avatar--' + size : ''} av-${hashIndex(c && c.id, 6)}`, 'aria-hidden': 'true' });
     if (letters) el.textContent = letters;
     else el.append(icon('user', size === 'lg' ? 32 : 20));
