@@ -368,6 +368,15 @@ async function setBlocked(conversationId: string, blocked: boolean): Promise<Res
   else if (wasBlocked) update.status = "open";
   const { error } = await sb.from("wa_conversations").update(update).eq("id", conversationId);
   if (error) return dbError(error);
+  // Older duplicate chats of the same number must not stay open behind the blocked one.
+  if (conv.phone_number) {
+    const others: Record<string, unknown> = { is_blocked: metaBlocked };
+    if (blocked) others.status = "blocked";
+    let q = sb.from("wa_conversations").update(others).eq("phone_number", conv.phone_number).neq("id", conversationId);
+    if (!blocked) q = q.eq("status", "blocked");
+    if (blocked || wasBlocked) await q;
+    if (!blocked) await sb.from("wa_conversations").update({ status: "open" }).eq("phone_number", conv.phone_number).eq("status", "blocked");
+  }
 
   const note = blocked
     ? meta === "blocked" ? "Contact blocked. WhatsApp will not deliver their messages, and the bot and staff will not reply."
@@ -385,6 +394,13 @@ async function setBlocked(conversationId: string, blocked: boolean): Promise<Res
   return json({ ok: true, blocked, whatsapp: meta, whatsapp_blocked: metaBlocked });
 }
 
+// A WhatsApp address is a phone number or, for someone who uses a WhatsApp username and hides their
+// number, a business-scoped user ID such as "US.1349...". Meta takes the first in `to`, the second in `recipient`.
+function waAddress(address: string): Record<string, string> {
+  return /^\+?\d+$/.test(address) ? { to: address } : { recipient: address };
+}
+const NO_ADDRESS = "WhatsApp did not share this customer's number or ID, so replies cannot be sent to this chat.";
+
 // Sending to a blocked contact is refused here, not just hidden in the inbox.
 function blockedReply(conv: { status?: string } | null): Response | null {
   return conv?.status === "blocked" ? json({ error: "This contact is blocked. Unblock them to send a message." }, 409) : null;
@@ -395,6 +411,7 @@ function graphError(data: any, fallback: string): string {
   const code = Number(data?.error?.code || 0);
   const reasons: Record<number, string> = {
     131047: "More than 24 hours have passed since the customer's last message. WhatsApp only allows an approved template now, so ask them to message us first.",
+    131062: "WhatsApp does not allow this kind of message to someone who hides their number.",
     131026: "WhatsApp could not deliver this. The number may not use WhatsApp, or their app may be too old.",
     131051: "WhatsApp does not support this kind of message.",
     131052: "WhatsApp could not download the file. Please try again.",
@@ -656,14 +673,15 @@ async function handleSendText(req: Request, agent: { email: string }): Promise<R
   if (text.length > 4096) return json({ error: "WhatsApp messages can be at most 4,096 characters. Please split it." }, 400);
 
   const { data: conv } = await sb.from("wa_conversations").select("phone_number, channel, status").eq("id", conversation_id).maybeSingle();
-  if (!conv?.phone_number) return json({ error: "Conversation has no phone number" }, 404);
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  if (!conv.phone_number) return json({ error: NO_ADDRESS }, 409);
   const refused = blockedReply(conv);
   if (refused) return refused;
 
   // Facebook chats go through the Messenger Send API instead of WhatsApp
   if (conv.channel === "facebook") return await sendFacebookText(conversation_id, conv.phone_number, text);
 
-  const payload: Record<string, unknown> = { messaging_product: "whatsapp", to: conv.phone_number, type: "text", text: { body: text } };
+  const payload: Record<string, unknown> = { messaging_product: "whatsapp", ...waAddress(conv.phone_number), type: "text", text: { body: text } };
   if (reply_to?.wa_message_id) payload.context = { message_id: reply_to.wa_message_id };
 
   const waRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
@@ -722,7 +740,8 @@ async function handleSendMedia(req: Request): Promise<Response> {
   const fileName = (file.name || `${kind}`).replace(/[\\/\u0000-\u001f<>:"|?*]+/g, " ").trim().slice(0, 120) || kind;
 
   const { data: conv } = await sb.from("wa_conversations").select("phone_number, channel, status").eq("id", conversationId).maybeSingle();
-  if (!conv?.phone_number) return json({ error: "Conversation has no phone number" }, 404);
+  if (!conv) return json({ error: "Conversation not found" }, 404);
+  if (!conv.phone_number) return json({ error: NO_ADDRESS }, 409);
   if (conv.channel === "facebook") return json({ error: "Files can't be sent to Facebook chats yet" }, 400);
   const refused = blockedReply(conv);
   if (refused) return refused;
@@ -748,7 +767,7 @@ async function handleSendMedia(req: Request): Promise<Response> {
   if (kind === "document") media.filename = fileName;
   if (caption && kind !== "audio") media.caption = caption;
   if (kind === "audio" && mime === "audio/ogg") media.voice = true;
-  const msgBody: Record<string, unknown> = { messaging_product: "whatsapp", to: conv.phone_number, type: kind, [kind]: media };
+  const msgBody: Record<string, unknown> = { messaging_product: "whatsapp", ...waAddress(conv.phone_number), type: kind, [kind]: media };
   if (replyWaId) msgBody.context = { message_id: replyWaId };
 
   const waRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
@@ -793,7 +812,8 @@ async function handleForward(req: Request): Promise<Response> {
 
   const { data: msg } = await sb.from("wa_messages").select("*").eq("id", message_id).maybeSingle();
   const { data: target } = await sb.from("wa_conversations").select("phone_number, channel, status").eq("id", target_conversation_id).maybeSingle();
-  if (!msg || !target?.phone_number) return json({ error: "Message or target conversation not found" }, 404);
+  if (!msg || !target) return json({ error: "Message or target conversation not found" }, 404);
+  if (!target.phone_number) return json({ error: NO_ADDRESS }, 409);
   if (target.channel === "facebook") return json({ error: "Forwarding to Facebook chats is not supported yet" }, 400);
   if (msg.is_deleted || ["system", "reaction"].includes(msg.message_type)) return json({ error: "This message cannot be forwarded." }, 400);
   const refused = blockedReply(target);
@@ -804,10 +824,10 @@ async function handleForward(req: Request): Promise<Response> {
     waRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${WA_ACCESS_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to: target.phone_number, type: "text", text: { body: msg.content || "" } }),
+      body: JSON.stringify({ messaging_product: "whatsapp", ...waAddress(target.phone_number), type: "text", text: { body: msg.content || "" } }),
     });
   } else {
-    const waBody: Record<string, unknown> = { messaging_product: "whatsapp", to: target.phone_number, type: msg.message_type };
+    const waBody: Record<string, unknown> = { messaging_product: "whatsapp", ...waAddress(target.phone_number), type: msg.message_type };
     const docName = msg.message_type === "document" ? String(msg.content || "document").split("\n")[0] : "";
     waBody[msg.message_type] = msg.message_type === "document" ? { link: msg.media_url, filename: docName } : { link: msg.media_url };
     waRes = await fetch(`${GRAPH}/${WA_PHONE_NUMBER_ID}/messages`, {
