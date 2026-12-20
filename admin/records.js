@@ -377,7 +377,8 @@ async function recordSummaryCards() {
       visits: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4', visitor_docs: 'M6 3h8l4 4v14H6zM14 3v4h4', jobs: 'M3 7h18v13H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
       complaints: 'M12 3l10 18H2zM12 10v5M12 18v.01',
     };
-    return Object.entries(s).map(([name, c]) => kpi({
+    const order = ['enquiries', 'jobs', 'complaints', 'ndas', 'agreements', 'visits', 'visitor_docs'];
+    return order.filter((name) => s[name]).map((name) => [name, s[name]]).map(([name, c]) => kpi({
       label: RESOURCES[name].title,
       value: c.pending !== null && c.pending !== undefined ? c.pending : c.week,
       note: c.pending !== null && c.pending !== undefined ? `waiting · ${c.week} new this week · ${c.total} in all` : `new this week · ${c.total} in all`,

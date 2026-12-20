@@ -210,8 +210,10 @@ async function loadOverview() {
       cards.push(kpi({ label: 'Escalated chats', value: s.escalated, note: s.missed ? `${s.missed} missed` : 'None missed', href: 'dashboard.html', path: ICONS.alert, tone: s.escalated ? 'red' : 'amber' }));
     }).catch(() => cards.push(kpi({ label: 'WhatsApp', value: '–', note: 'Could not load. Try again shortly.', path: ICONS.chat, tone: 'red' }))));
   }
-  jobs.push(recordSummaryCards().then((list) => cards.push(...list)));
+  const recordCards = [];
+  jobs.push(recordSummaryCards().then((list) => recordCards.push(...list)));
   await Promise.all(jobs);
+  cards.push(...recordCards);
   if (!cards.length) {
     cards.push(el('div', { class: 'card empty' }, el('p', { text: 'You do not have access to any section yet. Ask the admin to give you access.' })));
   }
