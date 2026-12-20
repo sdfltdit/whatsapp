@@ -209,8 +209,10 @@ async function loadOverview() {
   }
   if (canSee('enquiries')) {
     jobs.push(api('GET', '/inquiries').then((rows) => {
-      const pending = rows.filter((r) => (r.status || 'pending') === 'pending').length;
-      cards.push(kpi({ label: 'Website enquiries to answer', value: pending, note: `${rows.length} in the last 200`, href: 'dashboard.html', path: ICONS.mail, tone: 'blue' }));
+      const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+      const recent = rows.filter((r) => Date.parse(r.submitted_at || r.created_at || '') >= since);
+      const pending = recent.filter((r) => (r.status || 'pending') === 'pending').length;
+      cards.push(kpi({ label: 'Enquiries not yet marked contacted', value: pending, note: `${recent.length} received in the last 30 days`, href: 'dashboard.html', path: ICONS.mail, tone: 'blue' }));
     }).catch(() => cards.push(kpi({ label: 'Website enquiries', value: '–', note: 'Could not load. Try again shortly.', path: ICONS.mail, tone: 'red' }))));
   }
   await Promise.all(jobs);
