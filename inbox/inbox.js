@@ -328,6 +328,9 @@
     };
   }
 
+  // Whoever wrote last comes first.
+  const byLatest = (a, b) => (b.at || '').localeCompare(a.at || '');
+
   function findConv(id) {
     return S.convs.find((c) => c.id === id) || (S.tabRows || []).find((c) => c.id === id) || (S.searchRows || []).find((c) => c.id === id) || null;
   }
@@ -339,7 +342,7 @@
       const rows = (await api('GET', '/conversations')).map(mapConv);
       notifyNew(rows);
       const have = new Set(rows.map((c) => c.id));
-      S.convs = rows.concat(S.older.filter((c) => !have.has(c.id)));
+      S.convs = rows.concat(S.older.filter((c) => !have.has(c.id))).sort(byLatest);
       if (!S.older.length) S.hasMoreConvs = rows.length >= 100;
       if (SERVER_TABS[S.tab]) await loadTab(true);
       if (S.activeId) {
@@ -374,7 +377,7 @@
       const have = new Set(S.convs.map((c) => c.id));
       const fresh = rows.filter((c) => !have.has(c.id));
       S.older = S.older.concat(fresh);
-      S.convs = S.convs.concat(fresh);
+      S.convs = S.convs.concat(fresh).sort(byLatest);
       S.hasMoreConvs = rows.length >= 100;
     } catch (e) {
       toast(e.message, true);
