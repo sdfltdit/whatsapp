@@ -110,9 +110,11 @@ function canSee(section) { return !!(state.me && state.me.permissions && state.m
 function showView(name) {
   const allowed = ['overview', 'account'];
   if (isAdmin()) allowed.push('staff', 'audit');
+  for (const [key, cfg] of Object.entries(RESOURCES)) if (canSee(cfg.section)) allowed.push(key);
   if (state.me.must_change_password) name = 'account';
   if (!allowed.includes(name)) name = 'overview';
-  document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== 'view-' + name; });
+  const viewId = RESOURCES[name] ? 'records' : name;
+  document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== 'view-' + viewId; });
   document.querySelectorAll('.nav a[data-view]').forEach((a) => {
     if (a.dataset.view === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -123,6 +125,7 @@ function showView(name) {
   if (name === 'staff') loadStaff();
   if (name === 'audit') loadAudit(true);
   if (name === 'account') renderAccount();
+  if (RESOURCES[name]) recordsView(name);
   $('main').focus({ preventScroll: true });
 }
 
@@ -207,14 +210,7 @@ async function loadOverview() {
       cards.push(kpi({ label: 'Escalated chats', value: s.escalated, note: s.missed ? `${s.missed} missed` : 'None missed', href: 'dashboard.html', path: ICONS.alert, tone: s.escalated ? 'red' : 'amber' }));
     }).catch(() => cards.push(kpi({ label: 'WhatsApp', value: '–', note: 'Could not load. Try again shortly.', path: ICONS.chat, tone: 'red' }))));
   }
-  if (canSee('enquiries')) {
-    jobs.push(api('GET', '/inquiries').then((rows) => {
-      const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
-      const recent = rows.filter((r) => Date.parse(r.submitted_at || r.created_at || '') >= since);
-      const pending = recent.filter((r) => (r.status || 'pending') === 'pending').length;
-      cards.push(kpi({ label: 'Enquiries not yet marked contacted', value: pending, note: `${recent.length} received in the last 30 days`, href: 'dashboard.html', path: ICONS.mail, tone: 'blue' }));
-    }).catch(() => cards.push(kpi({ label: 'Website enquiries', value: '–', note: 'Could not load. Try again shortly.', path: ICONS.mail, tone: 'red' }))));
-  }
+  jobs.push(recordSummaryCards().then((list) => cards.push(...list)));
   await Promise.all(jobs);
   if (!cards.length) {
     cards.push(el('div', { class: 'card empty' }, el('p', { text: 'You do not have access to any section yet. Ask the admin to give you access.' })));
@@ -519,12 +515,14 @@ function wire() {
   document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 }
 
-(async () => {
+// Runs once both admin.js and records.js have loaded.
+window.addEventListener('DOMContentLoaded', async () => {
   wire();
   try {
     await loadMe();
+    wireRecords();
     route();
   } catch (e) {
     if (e.message !== 'signed out') setNotice(e.message);
   }
-})();
+});

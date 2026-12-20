@@ -7,6 +7,7 @@ Served at https://inbox.sdfltd.com by GitHub Pages from this public repo. The An
 - `index.html` sign-in. Asks for a 6-digit authenticator code (or a backup code) when two-step sign-in is on, then sends each person to `dashboard.html` (inbox) or `admin.html` (panel) by their access.
 - `dashboard.html` WhatsApp and Messenger inbox.
 - `admin.html` + `admin/` the main admin panel: Overview, Staff and access, Activity log, My account. Scripts and styles are separate files so the page's Content-Security-Policy can forbid inline script.
+- `admin/records.js` record pages (enquiries, NDAs, agreements, factory visits, visitor documents, suppliers, job applications, complaints). Talks to `https://panel-api.sdfltd.com/v1`, the `admin-api` Worker in the sdfltdit/development repo (`services/workers/admin-api`), which checks the panel session through `/me` and logs changes through `/audit-event`. View access lists and opens records, edit access changes status (enquiries and jobs only), notes and archive, and an admin with two-step sign-in can export CSV and delete for good after typing DELETE.
 - `vendor/qrcode.js` qrcode-generator 1.4.4 (MIT), draws the two-step QR code locally.
 - `supabase/functions/dashboard-api/index.ts` the backend (Supabase project sdf-bot-system). This file must always match the deployed function. Deploy by pasting it into the Supabase function editor, then commit.
 
