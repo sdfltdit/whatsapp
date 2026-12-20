@@ -5,7 +5,7 @@ Served at https://inbox.sdfltd.com by GitHub Pages from this public repo. The An
 ## Parts
 
 - `index.html` sign-in. Asks for a 6-digit authenticator code (or a backup code) when two-step sign-in is on, then sends each person to `dashboard.html` (inbox) or `admin.html` (panel) by their access.
-- `dashboard.html` WhatsApp and Messenger inbox.
+- `dashboard.html` + `inbox/` WhatsApp and Messenger inbox, rebuilt 20 December 2026. `inbox.js` (all behaviour), `inbox.css`, `guard.js` (sign-in check before paint), `ogg.js` (turns Chrome's WebM voice recordings into Ogg Opus without re-encoding, the only format WhatsApp plays as a voice note). Same CSP rules as the panel, so no inline script or style. Bump `?v=` on these links too.
 - `admin.html` + `admin/` the main admin panel: Overview, Staff and access, Activity log, My account. Scripts and styles are separate files so the page's Content-Security-Policy can forbid inline script.
 - `admin/records.js` record pages (enquiries, NDAs, agreements, factory visits, visitor documents, suppliers, job applications, complaints). Talks to `https://panel-api.sdfltd.com/v1`, the `admin-api` Worker in the sdfltdit/development repo (`services/workers/admin-api`), which checks the panel session through `/me` and logs changes through `/audit-event`. View access lists and opens records, edit access changes status (enquiries and jobs only), notes and archive, and an admin with two-step sign-in can export CSV and delete for good after typing DELETE.
 - `vendor/qrcode.js` qrcode-generator 1.4.4 (MIT), draws the two-step QR code locally.
@@ -18,6 +18,13 @@ Served at https://inbox.sdfltd.com by GitHub Pages from this public repo. The An
 - Inter for text and Space Grotesk for headings and big numbers, served from `vendor/fonts` (OFL). No outside fonts or scripts.
 - The full design (home, record page, Android home, design kit) is the Claude Design canvas "SDF Admin Panel design". New screens follow its kit.
 - The page CSP forbids inline styles and scripts: use classes in `admin/admin.css`. Bump the `?v=` on the CSS and JS links in `admin.html` with every change, or browsers keep the old files for up to 10 minutes.
+
+## Inbox rules (dashboard-api)
+
+- Block (`POST /conversation-block`) always blocks here and also calls Meta's Block Users API, which only works for someone who wrote in the last 24 hours. `is_blocked` records whether WhatsApp accepted it. Sending text, files or forwards to a blocked chat is refused by the server, and a blocked chat must be unblocked before its status can change.
+- WhatsApp and Messenger only deliver free replies within 24 hours of the customer's last message. `/messages?format=2` returns `last_inbound_at`, and the inbox closes the composer when the window has passed. Graph errors are turned into plain reasons by `graphError`.
+- Photos must be JPG or PNG up to 5 MB (the inbox converts others), videos MP4 or 3GP up to 16 MB, voice notes Ogg Opus (sent with `voice: true`). Anything else goes as a document. Every file staff send is also stored in the `wa-media` bucket under `sent/`.
+- Unread = inbound rows still `received`; opening a chat calls `/mark-read`. There is no mute: notifications are sent by whatsapp-webhook, which this repo does not hold.
 
 ## Access rules (dashboard-api)
 

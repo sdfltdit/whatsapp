@@ -1,4 +1,4 @@
-const CACHE = 'sdf-inbox-v5';
+const CACHE = 'sdf-inbox-v6';
 const ASSETS = [
   '/',
   '/index.html',
@@ -7,6 +7,10 @@ const ASSETS = [
   '/admin/admin.css',
   '/admin/admin.js',
   '/admin/guard.js',
+  '/inbox/inbox.css',
+  '/inbox/inbox.js',
+  '/inbox/ogg.js',
+  '/inbox/guard.js',
   '/vendor/qrcode.js',
   '/vendor/fonts/inter.woff2',
   '/vendor/fonts/space-grotesk.woff2',
@@ -32,15 +36,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
 
-  // Always network-first for Supabase API calls
-  if (url.hostname.includes('supabase.co')) {
-    e.respondWith(
-      fetch(e.request).catch(() => new Response(JSON.stringify([]), {
-        headers: { 'Content-Type': 'application/json' }
-      }))
-    );
-    return;
-  }
+  // The API and stored files go straight to the network. A failed send must show as failed,
+  // never as an empty success from a cache.
+  if (url.origin !== self.location.origin || e.request.method !== 'GET') return;
 
   // Network-first for our own pages/scripts (index.html, dashboard.html, manifest.json, etc.)
   // so code updates are picked up immediately instead of being stuck on whatever was cached

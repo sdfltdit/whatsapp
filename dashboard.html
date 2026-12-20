@@ -2,1730 +2,214 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script>
-// Redirect to login BEFORE this page paints anything, if not logged in — same reasoning as
-// index.html's early check, just the opposite direction: without this, someone landing here
-// without a valid session sees the full dashboard flash for a moment before bouncing to login.
-if (!localStorage.getItem('sdf_session_token')) {
-  window.location.replace('index.html');
-} else {
-  // Staff without inbox access, or who still have a temporary password, belong in the admin panel.
-  try {
-    const u = JSON.parse(localStorage.getItem('sdf_user') || '{}');
-    if (u.must_change_password || (u.permissions && !u.permissions.whatsapp)) window.location.replace('admin.html');
-  } catch (e) { /* stay on the inbox */ }
-}
-</script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https://qxlwlevbmyyhuooulfza.supabase.co; media-src 'self' blob: https://qxlwlevbmyyhuooulfza.supabase.co; connect-src https://qxlwlevbmyyhuooulfza.supabase.co; frame-src https://qxlwlevbmyyhuooulfza.supabase.co https://docs.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-<title>SDF Clothing Inbox</title>
-  <link rel="icon" type="image/png" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b1016">
+<meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="SDF Inbox">
+<title>SDF Clothing Inbox</title>
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#0b1016">
-<style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-:root {
-  --bg: #0b1016;
-  --surface: #121a23;
-  --surface2: #18212c;
-  --surface3: #1e2834;
-  --border: #1f2a37;
-  --border2: #2a3747;
-  --text: #e9eef4;
-  --text2: #9aa6b4;
-  --text3: #7d8a9a;
-  --accent: #2dd4bf;
-  --accent-dim: #14b8a6;
-  --accent-bg: #0d2624;
-  --warn: #f59e0b;
-  --warn-bg: #1c1500;
-  --danger: #ef4444;
-  --danger-bg: #1c0808;
-  --blue: #3b82f6;
-  --blue-bg: #080f1c;
-  --radius: 8px;
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --sidebar-w: 280px;
-  --detail-w: 260px;
-}
-
-html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
-
-.app { display: flex; height: 100vh; height: 100dvh; }
-
-/* ── Sidebar ── */
-.sidebar { width: var(--sidebar-w); min-width: var(--sidebar-w); background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
-.sidebar-header { padding: calc(1rem + env(safe-area-inset-top)) 1rem 1rem 1rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 0.6rem; }
-.logo-sm { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: var(--surface2); border: 1px solid var(--border2); }
-.logo-fallback { width: 28px; height: 28px; border-radius: 50%; background: var(--surface2); border: 1px solid var(--border2); display: flex; align-items: center; justify-content: center; font-size: 0.65rem; font-weight: 700; color: var(--accent); flex-shrink: 0; }
-.sidebar-title { font-size: 0.88rem; font-weight: 600; color: var(--text); }
-.sidebar-sub { font-size: 0.7rem; color: var(--text3); margin-top: 1px; }
-.sidebar-user { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
-.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--surface3); border: 1px solid var(--border2); display: flex; align-items: center; justify-content: center; font-size: 0.65rem; font-weight: 600; color: var(--text2); cursor: pointer; flex-shrink: 0; }
-
-.tabs { display: flex; padding: 0.6rem 0.75rem; gap: 0.3rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
-.tab { flex: 1 0 auto; min-height: 44px; padding: 0.4rem 0.55rem; white-space: nowrap; font-size: 0.72rem; font-weight: 500; color: var(--text2); background: transparent; border: none; border-radius: 6px; cursor: pointer; text-align: center; transition: all 0.15s; position: relative; }
-.tab.active { background: var(--surface3); color: var(--text); }
-.tab:hover:not(.active) { color: var(--text); }
-.tab .badge { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--danger); color: #fff; font-size: 0.6rem; font-weight: 700; margin-left: 4px; vertical-align: middle; }
-
-.load-more { display:block; width:calc(100% - 1.5rem); margin:0.6rem 0.75rem; padding:0.6rem; background:var(--surface2); border:1px solid var(--border2); border-radius:8px; color:var(--text2); font-size:0.78rem; cursor:pointer; font-family:var(--font); }
-.load-more:hover { color:var(--text); }
-.qr-btn { width:36px; height:36px; flex-shrink:0; border-radius:50%; border:1px solid var(--border2); background:var(--surface2); color:var(--warn); font-size:1rem; cursor:pointer; }
-.qr-panel { display:none; position:absolute; left:0.75rem; right:0.75rem; bottom:100%; margin-bottom:6px; max-height:260px; overflow-y:auto; background:var(--surface2); border:1px solid var(--border2); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,0.5); z-index:30; }
-.qr-panel.show { display:block; }
-.qr-item { display:flex; align-items:center; gap:0.4rem; padding:0.6rem 0.75rem; border-bottom:1px solid var(--border); font-size:0.8rem; color:var(--text); cursor:pointer; }
-.qr-item:hover { background:var(--surface3); }
-.qr-item span { flex:1; }
-.qr-del { background:transparent; border:none; color:var(--text3); cursor:pointer; font-size:0.9rem; }
-.qr-add { padding:0.6rem 0.75rem; font-size:0.78rem; color:var(--accent); cursor:pointer; text-align:center; }
-.reply-bar { position: relative; }
-.search-wrap { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); }
-.search-input { width: 100%; padding: 0.45rem 0.7rem; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 0.8rem; font-family: var(--font); outline: none; }
-.search-input::placeholder { color: var(--text3); }
-.search-input:focus { border-color: var(--border2); }
-
-.conv-list { flex: 1; overflow-y: auto; }
-.conv-list::-webkit-scrollbar { width: 4px; }
-.conv-list::-webkit-scrollbar-track { background: transparent; }
-.conv-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
-
-.conv-item { padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.1s; display: flex; gap: 0.6rem; align-items: flex-start; }
-.conv-item:hover { background: var(--surface2); }
-.conv-item.active { background: var(--surface3); border-left: 2px solid var(--accent); }
-.conv-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--surface3); display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 600; color: var(--text2); flex-shrink: 0; border: 1px solid var(--border2); }
-.conv-info { flex: 1; min-width: 0; }
-.conv-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
-.conv-name { font-size: 0.82rem; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.conv-time { font-size: 0.68rem; color: var(--text3); flex-shrink: 0; margin-left: 0.3rem; }
-.conv-preview { font-size: 0.75rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; flex-shrink: 0; }
-.status-dot.bot { background: var(--accent); }
-.status-dot.escalated { background: var(--warn); }
-.status-dot.missed { background: var(--danger); }
-.status-dot.resolved { background: var(--text3); }
-.unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; margin-top: 4px; }
-
-/* Channel tag shown before the contact name: WA = WhatsApp, FB = Facebook Messenger */
-.ch-tag { display: inline-block; font-size: 0.58rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; margin-right: 5px; vertical-align: middle; }
-.ch-tag.wa { background: #0d1f12; color: #22c55e; }
-.ch-tag.fb { background: #080f1c; color: #3b82f6; }
-
-.sidebar-footer { padding: 0.75rem 1rem; border-top: 1px solid var(--border); display: flex; gap: 0.5rem; }
-.icon-btn { flex: 1; min-height: 44px; padding: 0.45rem; background: transparent; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text2); font-size: 0.75rem; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center; gap: 0.3rem; }
-.icon-btn:hover { background: var(--surface2); color: var(--text); border-color: var(--border2); }
-
-/* ── Chat area ── */
-.chat-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); min-width: 0; position: relative; }
-
-.chat-header { padding: calc(0.85rem + env(safe-area-inset-top)) 1.25rem 0.85rem 1.25rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 0.75rem; background: var(--surface); }
-.chat-header-info { flex: 1; min-width: 0; }
-.chat-header-name { font-size: 0.92rem; font-weight: 600; }
-.chat-header-sub { font-size: 0.72rem; color: var(--text2); margin-top: 1px; }
-.chat-header-actions { display: flex; gap: 0.4rem; }
-
-.hdr-btn { padding: 0.4rem 0.75rem; background: transparent; border: 1px solid var(--border2); border-radius: 6px; color: var(--text2); font-size: 0.75rem; cursor: pointer; transition: all 0.15s; white-space: nowrap; }
-.hdr-btn:hover { background: var(--surface2); color: var(--text); }
-.hdr-btn.warn { border-color: #3d2a00; color: var(--warn); }
-.hdr-btn.warn:hover { background: var(--warn-bg); }
-.hdr-btn.danger { border-color: #3d0808; color: var(--danger); }
-.hdr-btn.danger:hover { background: var(--danger-bg); }
-.hdr-btn.accent { border-color: #0d3320; color: var(--accent); }
-.hdr-btn.accent:hover { background: var(--accent-bg); }
-.hdr-icon { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border2); background: transparent; color: var(--text2); display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 0.9rem; flex-shrink: 0; transition: all 0.15s; }
-.hdr-icon:hover { background: var(--surface2); color: var(--text); }
-
-/* In-chat search bar */
-.chat-search-bar { display: none; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); background: var(--surface); gap: 0.5rem; align-items: center; }
-.chat-search-bar.show { display: flex; }
-.chat-search-bar input { flex: 1; padding: 0.4rem 0.7rem; background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px; color: var(--text); font-size: 0.78rem; font-family: var(--font); outline: none; }
-.chat-search-nav { font-size: 0.7rem; color: var(--text2); white-space: nowrap; }
-.chat-search-bar button { background: transparent; border: none; color: var(--text2); cursor: pointer; font-size: 0.9rem; padding: 0.2rem 0.4rem; }
-.chat-search-bar button:hover { color: var(--text); }
-
-/* Messages */
-.messages { flex: 1; overflow-y: auto; padding: 1.25rem; display: flex; flex-direction: column; gap: 0.55rem; }
-.messages::-webkit-scrollbar { width: 4px; }
-.messages::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
-
-.msg-row { display: flex; gap: 0.4rem; align-items: flex-end; }
-.msg-row.incoming { justify-content: flex-start; }
-.msg-row.outgoing { justify-content: flex-end; }
-.msg-row.deleted .bubble { opacity: 0.55; font-style: italic; }
-
-.msg-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--surface3); border: 1px solid var(--border2); display: flex; align-items: center; justify-content: center; font-size: 0.6rem; font-weight: 600; color: var(--text2); flex-shrink: 0; }
-
-.bubble-wrap { max-width: 68%; display: flex; flex-direction: column; position: relative; }
-.msg-row.incoming .bubble-wrap { align-items: flex-start; }
-.msg-row.outgoing .bubble-wrap { align-items: flex-end; }
-
-.bubble { padding: 0.55rem 0.8rem; border-radius: 14px; font-size: 0.83rem; line-height: 1.5; word-wrap: break-word; white-space: pre-wrap; position: relative; }
-.incoming .bubble { background: var(--surface2); border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
-.outgoing .bubble { background: #1a2e1a; border: 1px solid #1e3d1e; color: var(--text); border-bottom-right-radius: 4px; }
-
-.reply-quote { border-left: 3px solid var(--accent); background: rgba(255,255,255,0.04); border-radius: 6px; padding: 0.3rem 0.5rem; margin-bottom: 0.35rem; font-size: 0.72rem; }
-.reply-quote .rq-sender { color: var(--accent); font-weight: 600; margin-bottom: 1px; }
-.reply-quote .rq-text { color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.msg-meta-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 0.64rem; color: var(--text3); padding: 0 2px; }
-.msg-time { }
-.msg-ticks { display: inline-flex; }
-.msg-ticks svg { width: 14px; height: 14px; }
-.tick-sent { color: var(--text3); }
-.tick-delivered { color: var(--text3); }
-.tick-read { color: var(--blue); }
-.tick-failed { color: var(--danger); }
-
-.msg-actions-btn { opacity: 0; transition: opacity 0.15s; width: 22px; height: 22px; border-radius: 50%; border: none; background: transparent; color: var(--text3); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; align-self: center; font-size: 0.9rem; }
-@media (hover: none) and (pointer: coarse) {
-  /* Touch devices (phones/tablets) can't hover to reveal this button, and 22px is too small
-     to tap reliably — always visible and enlarged to a proper touch target on touch screens. */
-  .msg-actions-btn { opacity: 1; width: 36px; height: 36px; font-size: 1.1rem; }
-}
-.msg-row:hover .msg-actions-btn { opacity: 1; }
-
-.date-divider { text-align: center; font-size: 0.7rem; color: var(--text3); padding: 0.5rem 0; display: flex; align-items: center; gap: 0.75rem; }
-.date-divider::before, .date-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-
-.search-hit { background: rgba(34,197,94,0.25) !important; }
-.search-hit-active { background: rgba(34,197,94,0.55) !important; }
-
-.empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text3); gap: 0.5rem; }
-.empty-icon { font-size: 2rem; opacity: 0.3; }
-.empty-text { font-size: 0.82rem; }
-
-/* Reply preview bar (above input, when replying) */
-.reply-preview-bar { display: none; padding: 0.5rem 1rem; background: var(--surface2); border-top: 1px solid var(--border2); align-items: center; gap: 0.6rem; }
-.reply-preview-bar.show { display: flex; }
-.reply-preview-bar .rpb-line { flex: 1; border-left: 3px solid var(--accent); padding-left: 0.5rem; min-width: 0; }
-.reply-preview-bar .rpb-sender { font-size: 0.72rem; color: var(--accent); font-weight: 600; }
-.reply-preview-bar .rpb-text { font-size: 0.74rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.reply-preview-bar .rpb-close { background: transparent; border: none; color: var(--text2); cursor: pointer; font-size: 1.1rem; flex-shrink: 0; }
-
-/* Voice recorder bar */
-.voice-bar { display: none; padding: 0.6rem 1rem; background: var(--surface); border-top: 1px solid var(--border); align-items: center; gap: 0.75rem; }
-.voice-bar.show { display: flex; }
-.voice-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: pulse 1s infinite; flex-shrink: 0; }
-.voice-time { font-size: 0.85rem; color: var(--text); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.voice-hint { flex: 1; font-size: 0.75rem; color: var(--text2); }
-.voice-cancel, .voice-send { width: 36px; height: 36px; border-radius: 50%; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.voice-cancel { background: var(--surface2); color: var(--text2); }
-.voice-send { background: var(--accent); color: #000; }
-
-/* Reply bar */
-.reply-bar { padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom)) 1rem; border-top: 1px solid var(--border); background: var(--surface); display: flex; gap: 0.5rem; align-items: flex-end; }
-.reply-input { flex: 1; padding: 0.6rem 0.85rem; background: var(--surface2); border: 1px solid var(--border2); border-radius: 20px; color: var(--text); font-size: 16px; font-family: var(--font); outline: none; resize: none; max-height: 120px; line-height: 1.4; }
-.reply-input::placeholder { color: var(--text3); }
-.reply-input:focus { border-color: #3a3a3a; }
-.send-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--accent); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background 0.15s; }
-.send-btn:hover { background: var(--accent-dim); }
-.send-btn svg { width: 18px; height: 18px; fill: #000; }
-.attach-btn, .mic-btn { width: 44px; height: 44px; border-radius: 10px; background: var(--surface2); border: 1px solid var(--border2); color: var(--text2); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: all 0.15s; }
-.attach-btn:hover, .mic-btn:hover { background: var(--surface3); color: var(--text); }
-
-/* ── Detail panel ── */
-.detail-panel { width: var(--detail-w); min-width: var(--detail-w); background: var(--surface); border-left: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; }
-.detail-panel::-webkit-scrollbar { width: 4px; }
-.detail-panel::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
-.detail-section { padding: 1rem; border-bottom: 1px solid var(--border); }
-.detail-label { font-size: 0.68rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.6rem; }
-.detail-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem; }
-.detail-key { font-size: 0.75rem; color: var(--text2); }
-.detail-val { font-size: 0.75rem; color: var(--text); font-weight: 500; text-align: right; max-width: 55%; word-break: break-all; }
-.chip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 20px; font-size: 0.68rem; font-weight: 500; }
-.chip.bot { background: var(--accent-bg); color: var(--accent); border: 1px solid #134e48; }
-.chip.escalated { background: var(--warn-bg); color: var(--warn); border: 1px solid #3d2a00; }
-.chip.missed { background: var(--danger-bg); color: var(--danger); border: 1px solid #3d0808; }
-.chip.resolved { background: var(--surface3); color: var(--text2); border: 1px solid var(--border2); }
-.action-btn { width: 100%; min-height: 44px; padding: 0.5rem; background: transparent; border: 1px solid var(--border2); border-radius: var(--radius); color: var(--text2); font-size: 0.77rem; cursor: pointer; margin-bottom: 0.4rem; transition: all 0.15s; text-align: left; display: flex; align-items: center; gap: 0.5rem; }
-.action-btn:hover { background: var(--surface2); color: var(--text); border-color: var(--border2); }
-.action-btn.green:hover { background: var(--accent-bg); color: var(--accent); border-color: #134e48; }
-.action-btn.warn:hover { background: var(--warn-bg); color: var(--warn); border-color: #3d2a00; }
-.action-btn.red:hover { background: var(--danger-bg); color: var(--danger); border-color: #3d0808; }
-
-.stats-bar { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); }
-.stat { flex: 1; padding: 0.6rem; text-align: center; border-right: 1px solid var(--border); }
-.stat:last-child { border-right: none; }
-.stat-num { font-size: 1.1rem; font-weight: 600; }
-.stat-label { font-size: 0.62rem; color: var(--text3); margin-top: 1px; }
-
-.toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; padding: 0.6rem 1.2rem; font-size: 0.8rem; color: var(--text); opacity: 0; transition: all 0.3s; pointer-events: none; z-index: 9999; white-space: nowrap; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-.mobile-nav { display: none; position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 1px solid var(--border); z-index: 100; padding-bottom: env(safe-area-inset-bottom); }
-
-/* ── Overlays: action sheet / media preview / forward modal ── */
-.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; align-items: flex-end; justify-content: center; z-index: 500; }
-.overlay.show { display: flex; }
-@media (min-width: 700px) { .overlay { align-items: center; } }
-
-.sheet { background: var(--surface2); border: 1px solid var(--border2); border-radius: 14px 14px 0 0; width: 100%; max-width: 420px; padding: 0.5rem; }
-@media (min-width: 700px) { .sheet { border-radius: 14px; } }
-
-.sheet-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; font-size: 0.85rem; color: var(--text); cursor: pointer; border-radius: 8px; }
-.sheet-item:hover { background: var(--surface3); }
-.sheet-item.danger { color: var(--danger); }
-.sheet-cancel { margin-top: 0.3rem; text-align: center; padding: 0.85rem; font-size: 0.85rem; color: var(--text2); cursor: pointer; border-top: 1px solid var(--border); }
-
-.media-modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 14px; width: 100%; max-width: 460px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
-.media-modal-preview { flex: 1; background: #000; display: flex; align-items: center; justify-content: center; min-height: 240px; max-height: 50vh; overflow: hidden; }
-.media-modal-preview img, .media-modal-preview video { max-width: 100%; max-height: 50vh; object-fit: contain; }
-.media-modal-file { padding: 2rem; text-align: center; color: var(--text2); font-size: 0.85rem; }
-.media-modal-caption { padding: 0.75rem 1rem; border-top: 1px solid var(--border); }
-.media-modal-caption input { width: 100%; padding: 0.55rem 0.8rem; background: var(--surface2); border: 1px solid var(--border2); border-radius: 20px; color: var(--text); font-size: 0.83rem; outline: none; }
-.media-modal-actions { display: flex; gap: 0.5rem; padding: 0.75rem 1rem; border-top: 1px solid var(--border); }
-.media-modal-actions button { flex: 1; padding: 0.6rem; border-radius: 8px; border: 1px solid var(--border2); background: transparent; color: var(--text2); font-size: 0.82rem; cursor: pointer; }
-.media-modal-actions .btn-send { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
-
-.fwd-modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 14px; width: 100%; max-width: 420px; max-height: 75vh; display: flex; flex-direction: column; overflow: hidden; }
-.fwd-header { padding: 0.85rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.85rem; font-weight: 600; }
-.fwd-search { padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); }
-.fwd-search input { width: 100%; padding: 0.45rem 0.7rem; background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px; color: var(--text); font-size: 0.8rem; outline: none; }
-.fwd-list { flex: 1; overflow-y: auto; }
-.fwd-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 1rem; cursor: pointer; }
-.fwd-item:hover { background: var(--surface2); }
-.fwd-actions { padding: 0.75rem 1rem; border-top: 1px solid var(--border); display: flex; gap: 0.5rem; }
-.fwd-actions button { flex: 1; padding: 0.55rem; border-radius: 8px; border: 1px solid var(--border2); background: transparent; color: var(--text2); font-size: 0.82rem; cursor: pointer; }
-.fwd-actions .btn-fwd { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
-
-/* Responsive */
-@media (max-width: 900px) {
-  :root { --sidebar-w: 100vw; --detail-w: 100vw; }
-  .app { position: relative; }
-  .sidebar { position: fixed; top: 0; left: 0; bottom: 56px; z-index: 10; transform: translateX(-100%); transition: transform 0.25s; }
-  .sidebar.open { transform: translateX(0); }
-  .detail-panel { position: fixed; top: 0; right: 0; bottom: 56px; z-index: 10; transform: translateX(100%); transition: transform 0.25s; }
-  .detail-panel.open { transform: translateX(0); }
-  .chat-area { padding-bottom: 56px; }
-  .mobile-nav { display: flex; }
-  .mobile-nav-btn { flex: 1; min-height: 52px; padding: 0.6rem; background: transparent; border: none; color: var(--text2); font-size: 0.65rem; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; transition: color 0.15s; }
-  .mobile-nav-btn.active { color: var(--accent); }
-  .nav-icon { font-size: 1.1rem; }
-}
-
-@media (max-width: 1200px) {
-  .detail-panel { display: none; }
-  .detail-panel.open { display: flex; }
-}
-
-.loading { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; height: 100dvh; gap: 1rem; background: var(--bg); }
-.loading-spinner { width: 32px; height: 32px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.loading-text { font-size: 0.8rem; color: var(--text3); }
-
-.realtime-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: inline-block; animation: pulse 2s infinite; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-</style>
+<link rel="preload" href="vendor/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="inbox/inbox.css?v=20261220a">
+<script src="inbox/guard.js?v=20261220a"></script>
 </head>
 <body>
+<div class="boot" id="boot"><div class="spinner"></div><span>Loading inbox…</span></div>
 
-<div class="loading" id="loading">
-  <div class="loading-spinner"></div>
-  <div class="loading-text">Loading inbox…</div>
-</div>
+<div class="app" id="app" data-view="list" hidden>
 
-<div class="app" id="app" style="display:none;">
-
-  <!-- Sidebar -->
-  <div class="sidebar" id="sidebar">
-    <div class="sidebar-header">
-      <img class="logo-sm" src="sdf.jpg" alt="SDF" onerror="this.style.display='none';document.getElementById('logo-fb').style.display='flex'">
-      <div class="logo-fallback" id="logo-fb" style="display:none;">SDF</div>
+  <aside class="pane-list" id="pane-list" aria-label="Chats">
+    <div class="list-head">
+      <span class="mark">SDF</span>
       <div>
-        <div class="sidebar-title">Inbox</div>
-        <div class="sidebar-sub"><span class="realtime-dot"></span> Checking </div>
+        <h1 class="list-title">Inbox</h1>
+        <div class="live" id="live"><span class="live__dot"></span><span id="live-text">Live</span></div>
       </div>
-      <div class="sidebar-user">
-        <button class="icon-btn" style="min-height:36px;padding:0.4rem 0.6rem;font-size:0.7rem;" onclick="openInquiries()" title="Website inquiry leads">📋</button>
-        <div class="avatar" id="user-avatar" title="Sign out" onclick="signOut()">—</div>
-      </div>
-    </div>
-
-    <div class="stats-bar">
-      <div class="stat"><div class="stat-num" id="stat-active">—</div><div class="stat-label">Active</div></div>
-      <div class="stat"><div class="stat-num" id="stat-escalated" style="color:var(--warn)">—</div><div class="stat-label">Escalated</div></div>
-      <div class="stat"><div class="stat-num" id="stat-missed" style="color:var(--danger)">—</div><div class="stat-label">Missed</div></div>
-      <div class="stat"><div class="stat-num" id="stat-today-msgs" style="color:var(--accent)">—</div><div class="stat-label">Today texts</div></div>
-    </div>
-    <div class="stats-bar">
-      <div class="stat"><div class="stat-num" id="stat-total">—</div><div class="stat-label">Total chats</div></div>
-      <div class="stat"><div class="stat-num" id="stat-today-cust">—</div><div class="stat-label">Today customers</div></div>
-      <div class="stat"><div class="stat-num" id="stat-today-out">—</div><div class="stat-label">Replies sent</div></div>
-      <div class="stat"><div class="stat-num" id="stat-need-reply" style="color:var(--danger)">—</div><div class="stat-label">Need reply</div></div>
-    </div>
-
-    <div class="tabs">
-      <button class="tab active" data-tab="all" onclick="switchTab('all', this)">All</button>
-      <button class="tab" data-tab="reply" onclick="switchTab('reply', this)">Need reply <span class="badge" id="reply-badge" style="display:none">0</span></button>
-      <button class="tab" data-tab="unread" onclick="switchTab('unread', this)">Unread</button>
-      <button class="tab" data-tab="bot" onclick="switchTab('bot', this)">Bot</button>
-      <button class="tab" data-tab="escalated" onclick="switchTab('escalated', this)">Escalated <span class="badge" id="esc-badge" style="display:none">0</span></button>
-      <button class="tab" data-tab="missed" onclick="switchTab('missed', this)">Missed <span class="badge" id="miss-badge" style="display:none">0</span></button>
-    </div>
-
-    <div class="search-wrap">
-      <input class="search-input" type="text" placeholder="Search conversations…" oninput="filterConversations(this.value)">
-    </div>
-
-    <div class="conv-list" id="conv-list">
-      <div style="padding:2rem;text-align:center;color:var(--text3);font-size:0.8rem;">Loading…</div>
-    </div>
-
-    <div class="sidebar-footer">
-      <button class="icon-btn" id="install-app-btn" onclick="installApp()" style="display:none;">📲 Install app</button>
-      <button class="icon-btn" onclick="refreshData()">↺ Refresh</button>
-      <button class="icon-btn" onclick="window.location.href='admin.html'">⚙ Admin panel</button>
-      <button class="icon-btn" onclick="signOut()">→ Sign out</button>
-    </div>
-  </div>
-
-  <!-- Chat area -->
-  <div class="chat-area">
-    <div class="chat-header" id="chat-header" style="display:none;">
-      <div class="conv-avatar" id="ch-avatar">?</div>
-      <div class="chat-header-info">
-        <div class="chat-header-name" id="ch-name">—</div>
-        <div class="chat-header-sub" id="ch-sub">—</div>
-      </div>
-      <div class="chat-header-actions">
-        <button class="hdr-icon" onclick="toggleChatSearch()" title="Search in chat">🔍</button>
-        <button class="hdr-btn accent" onclick="markResolved()">✓ Resolve</button>
-        <button class="hdr-btn warn" onclick="escalateConv()">⚡ Escalate</button>
-        <button class="hdr-btn" onclick="toggleDetail()">⊞ Details</button>
+      <div class="list-head__actions">
+        <button class="icon-btn" id="install-btn" type="button" title="Install the app" aria-label="Install the app" hidden data-icon="download"></button>
+        <a class="icon-btn" href="admin.html" title="Admin panel" aria-label="Admin panel" data-icon="grid"></a>
+        <button class="icon-btn" id="signout-btn" type="button" title="Sign out" aria-label="Sign out" data-icon="logout"></button>
       </div>
     </div>
 
-    <div class="chat-search-bar" id="chat-search-bar">
-      <input id="chat-search-input" type="text" placeholder="Search in this conversation…" oninput="runChatSearch(this.value)" onkeydown="if(event.key==='Enter')chatSearchNav(1)">
-      <span class="chat-search-nav" id="chat-search-nav">0/0</span>
-      <button onclick="chatSearchNav(-1)" title="Previous">↑</button>
-      <button onclick="chatSearchNav(1)" title="Next">↓</button>
-      <button onclick="toggleChatSearch(true)" title="Close">✕</button>
+    <div class="kpis" id="kpis">
+      <button class="kpi kpi--warn" type="button" data-tab="reply"><div class="kpi__num" id="k-reply">–</div><div class="kpi__label">Need reply</div></button>
+      <button class="kpi" type="button" data-tab="escalated"><div class="kpi__num" id="k-esc">–</div><div class="kpi__label">Escalated</div></button>
+      <div class="kpi"><div class="kpi__num" id="k-cust">–</div><div class="kpi__label">Wrote today</div></div>
+      <div class="kpi kpi--teal"><div class="kpi__num" id="k-out">–</div><div class="kpi__label">Sent today</div></div>
     </div>
 
-    <div class="messages" id="messages">
-      <div class="empty-state" id="empty-state"><div class="empty-icon">💬</div><div class="empty-text">Select a conversation</div></div>
+    <div class="search">
+      <span data-icon="search"></span>
+      <label class="sr-only" for="search">Search chats</label>
+      <input class="field" id="search" type="search" placeholder="Search name, number or message" autocomplete="off">
     </div>
 
-    <div class="reply-preview-bar" id="reply-preview-bar">
-      <div class="rpb-line">
-        <div class="rpb-sender" id="rpb-sender">Replying to</div>
-        <div class="rpb-text" id="rpb-text"></div>
-      </div>
-      <button class="rpb-close" onclick="cancelReply()">✕</button>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Filter chats"></div>
+
+    <ul class="convs" id="convs" aria-live="polite"></ul>
+  </aside>
+
+  <main class="pane-chat" id="pane-chat">
+    <div class="chat-empty" id="chat-empty">
+      <div class="chat-empty__icon" data-icon="chat" data-size="34"></div>
+      <h2>Choose a chat</h2>
+      <p>WhatsApp and Facebook messages arrive here as they come in. Pick a chat on the left to read and reply.</p>
     </div>
 
-    <div class="voice-bar" id="voice-bar">
-      <div class="voice-dot"></div>
-      <div class="voice-time" id="voice-time">0:00</div>
-      <div class="voice-hint">Recording voice note…</div>
-      <button class="voice-cancel" onclick="cancelVoiceRecording()" title="Cancel">✕</button>
-      <button class="voice-send" onclick="stopAndSendVoice()" title="Send">➤</button>
-    </div>
-
-    <div class="reply-bar" id="reply-bar" style="display:none;">
-      <label for="file-input" class="attach-btn" title="Send image or document">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
-        <input type="file" id="file-input" accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx" style="display:none;" onchange="handleFileSelect(this)">
-      </label>
-      <div class="qr-panel" id="qr-panel"></div>
-      <button class="qr-btn" id="qr-btn" onclick="toggleQuickReplies()" title="Quick replies">⚡</button>
-      <textarea class="reply-input" id="reply-input" placeholder="Type a reply…" rows="1" onkeydown="handleReplyKey(event)" oninput="autoResize(this)"></textarea>
-      <button class="mic-btn" id="mic-btn" onclick="startVoiceRecording()" title="Record voice note">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>
+    <header class="chat-head" id="chat-head" hidden>
+      <button class="icon-btn chat-head__back" id="back-btn" type="button" aria-label="Back to chats" data-icon="back"></button>
+      <button class="chat-head__who" id="who-btn" type="button" aria-label="Chat details">
+        <span class="avatar avatar--sm" id="head-avatar"></span>
+        <span class="chat-head__text">
+          <span class="chat-head__name" id="head-name"></span>
+          <span class="chat-head__sub" id="head-sub"></span>
+        </span>
       </button>
-      <button class="send-btn" id="send-btn" onclick="sendReply()">
-        <svg viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2v7z"/></svg>
-      </button>
-    </div>
-  </div>
-
-  <!-- Detail panel -->
-  <div class="detail-panel" id="detail-panel">
-    <div class="detail-section">
-      <div class="detail-label">Contact</div>
-      <div id="detail-contact"><div style="color:var(--text3);font-size:0.78rem;">No conversation selected</div></div>
-    </div>
-    <div class="detail-section">
-      <div class="detail-label">Conversation</div>
-      <div id="detail-conv"></div>
-    </div>
-    <div class="detail-section">
-      <div class="detail-label">Actions</div>
-      <button class="action-btn green" onclick="markResolved()">✓ Mark as resolved</button>
-      <button class="action-btn warn" onclick="escalateConv()">⚡ Escalate to human</button>
-      <button class="action-btn" id="bot-pause-btn" onclick="toggleBotPause()">🔀 Push to human</button>
-      <button class="action-btn" onclick="muteConv()">🔕 Mute notifications</button>
-      <button class="action-btn red" onclick="blockContact()">⊘ Block contact</button>
-      <button class="action-btn red" onclick="deleteConversation()">🗑️ Delete chat &amp; history</button>
-    </div>
-    <div class="detail-section">
-      <div class="detail-label">Bot Confidence</div>
-      <div id="detail-confidence-box"><div style="font-size:0.78rem;color:var(--text2);">—</div></div>
-    </div>
-  </div>
-</div>
-
-<div class="mobile-nav">
-  <button class="mobile-nav-btn active" id="nav-inbox" onclick="mobileNav('sidebar')"><span class="nav-icon">💬</span>Inbox</button>
-  <button class="mobile-nav-btn" id="nav-chat" onclick="mobileNav('chat')"><span class="nav-icon">📨</span>Chat</button>
-  <button class="mobile-nav-btn" id="nav-detail" onclick="mobileNav('detail')"><span class="nav-icon">ℹ️</span>Details</button>
-</div>
-
-<div class="toast" id="toast"></div>
-
-<!-- Message action sheet -->
-<div class="overlay" id="action-sheet-overlay" onclick="if(event.target===this)closeActionSheet()">
-  <div class="sheet">
-    <div class="sheet-item" onclick="actionReply()">↩️ Reply</div>
-    <div class="sheet-item" onclick="actionForward()">➡️ Forward</div>
-    <div class="sheet-item" onclick="actionCopy()">📋 Copy text</div>
-    <div class="sheet-item danger" id="sheet-delete" onclick="actionDelete()">🗑️ Delete for me</div>
-    <div class="sheet-cancel" onclick="closeActionSheet()">Cancel</div>
-  </div>
-</div>
-
-<!-- Media preview modal -->
-<div class="overlay" id="media-modal-overlay" onclick="if(event.target===this)cancelMediaPreview()">
-  <div class="media-modal">
-    <div class="media-modal-preview" id="media-modal-preview"></div>
-    <div class="media-modal-caption">
-      <input id="media-caption-input" type="text" placeholder="Add a caption…">
-    </div>
-    <div class="media-modal-actions">
-      <button onclick="cancelMediaPreview()">Cancel</button>
-      <button class="btn-send" onclick="confirmSendMedia()">Send</button>
-    </div>
-  </div>
-</div>
-
-<!-- Forward modal -->
-<div class="overlay" id="fwd-modal-overlay" onclick="if(event.target===this)closeForwardModal()">
-  <div class="fwd-modal">
-    <div class="fwd-header">Forward message to…</div>
-    <div class="fwd-search"><input id="fwd-search-input" placeholder="Search conversations…" oninput="renderForwardList(this.value)"></div>
-    <div class="fwd-list" id="fwd-list"></div>
-    <div class="fwd-actions">
-      <button onclick="closeForwardModal()">Cancel</button>
-      <button class="btn-fwd" onclick="confirmForward()">Forward</button>
-    </div>
-  </div>
-</div>
-
-<div class="overlay" id="file-viewer-overlay" onclick="if(event.target===this)closeFileViewer()" style="align-items:center;justify-content:center;">
-  <div id="file-viewer-box" style="background:var(--surface1,#141414);border-radius:12px;max-width:92vw;max-height:92vh;width:min(900px,92vw);display:flex;flex-direction:column;overflow:hidden;">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--border,#2a2a2a);">
-      <div id="file-viewer-name" style="font-size:0.85rem;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;margin-right:12px;"></div>
-      <div style="display:flex;gap:8px;flex-shrink:0;">
-        <a id="file-viewer-download" href="#" download style="font-size:0.8rem;color:var(--accent);text-decoration:none;padding:6px 10px;border:1px solid var(--border,#2a2a2a);border-radius:6px;">⬇ Download</a>
-        <button onclick="closeFileViewer()" style="font-size:0.8rem;background:none;border:1px solid var(--border,#2a2a2a);border-radius:6px;color:var(--text2);padding:6px 10px;cursor:pointer;">✕ Close</button>
+      <div class="chat-head__actions">
+        <button class="icon-btn" id="find-btn" type="button" title="Search in this chat" aria-label="Search in this chat" data-icon="search"></button>
+        <button class="btn btn--sm chat-head__wide" id="resolve-btn" type="button"></button>
+        <button class="icon-btn" id="detail-btn" type="button" title="Chat details" aria-label="Chat details" data-icon="info"></button>
+        <button class="icon-btn" id="more-btn" type="button" title="More" aria-label="More actions" aria-haspopup="menu" data-icon="more"></button>
       </div>
+    </header>
+
+    <div class="find-bar" id="find-bar" hidden>
+      <label class="sr-only" for="find-input">Search in this chat</label>
+      <input class="field" id="find-input" type="search" placeholder="Search in this chat" autocomplete="off">
+      <span class="find-count" id="find-count">0/0</span>
+      <button class="icon-btn" id="find-prev" type="button" aria-label="Previous match" data-icon="up"></button>
+      <button class="icon-btn" id="find-next" type="button" aria-label="Next match" data-icon="down"></button>
+      <button class="icon-btn" id="find-close" type="button" aria-label="Close search" data-icon="close"></button>
     </div>
-    <div id="file-viewer-content" style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;background:#000;min-height:200px;"></div>
-  </div>
+
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="msgs" id="msgs" role="log" aria-label="Messages" hidden>
+      <div class="msgs__older" id="older-wrap" hidden><button class="btn btn--sm" id="older-btn" type="button">Show earlier messages</button></div>
+      <div id="msg-list"></div>
+    </div>
+
+    <button class="jump" id="jump" type="button" aria-label="Go to the newest message" hidden><span data-icon="down"></span><span class="jump__count" id="jump-count" hidden></span></button>
+    <div class="drop" id="drop" hidden><span data-icon="attach" data-size="36"></span>Drop files to send</div>
+
+    <footer class="composer" id="composer" hidden>
+      <div class="reply-to" id="reply-to" hidden>
+        <div class="reply-to__body"><div class="reply-to__who" id="reply-who"></div><div class="reply-to__text" id="reply-text"></div></div>
+        <button class="icon-btn" id="reply-cancel" type="button" aria-label="Cancel reply" data-icon="close"></button>
+      </div>
+      <div class="composer__hint" id="window-hint" hidden></div>
+
+      <div class="pop" id="attach-pop" role="menu" hidden>
+        <button class="pop__item" type="button" role="menuitem" data-pick="media"><span class="pop__icon chip--violet" data-icon="image"></span>Photo or video</button>
+        <button class="pop__item" type="button" role="menuitem" data-pick="camera"><span class="pop__icon chip--orange" data-icon="camera"></span>Camera</button>
+        <button class="pop__item" type="button" role="menuitem" data-pick="doc"><span class="pop__icon chip--blue" data-icon="doc"></span>Document</button>
+      </div>
+      <div class="pop pop--wide" id="qr-pop" hidden>
+        <div class="qr-list" id="qr-list"></div>
+        <form class="qr-add" id="qr-form">
+          <label class="sr-only" for="qr-new">New quick reply</label>
+          <input class="field" id="qr-new" maxlength="1000" placeholder="Add a quick reply">
+          <button class="btn btn--sm" type="submit">Add</button>
+        </form>
+      </div>
+
+      <div class="composer__row" id="compose-row">
+        <button class="round" id="attach-btn" type="button" title="Attach" aria-label="Attach a file" aria-haspopup="menu" aria-expanded="false" data-icon="attach"></button>
+        <button class="round" id="qr-btn" type="button" title="Quick replies" aria-label="Quick replies" aria-expanded="false" data-icon="bolt"></button>
+        <label class="sr-only" for="input">Message</label>
+        <textarea class="composer__input" id="input" rows="1" placeholder="Type a message" maxlength="4096"></textarea>
+        <button class="round round--send" id="mic-btn" type="button" title="Record a voice note" aria-label="Record a voice note" data-icon="mic"></button>
+        <button class="round round--send" id="send-btn" type="button" title="Send" aria-label="Send" data-icon="send" hidden></button>
+      </div>
+      <div class="voice" id="voice" hidden>
+        <button class="round" id="voice-cancel" type="button" aria-label="Cancel recording" data-icon="trash"></button>
+        <span class="voice__dot"></span>
+        <span class="voice__time" id="voice-time">0:00</span>
+        <span class="voice__hint">Recording a voice note</span>
+        <button class="round round--send" id="voice-send" type="button" aria-label="Send voice note" data-icon="send"></button>
+      </div>
+      <div class="composer__closed" id="closed" hidden></div>
+
+      <input type="file" id="pick-media" accept="image/*,video/*" multiple hidden>
+      <input type="file" id="pick-camera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="pick-doc" multiple hidden>
+    </footer>
+  </main>
+
+  <aside class="pane-detail" id="pane-detail" aria-label="Chat details" hidden>
+    <div class="detail-head">
+      <button class="icon-btn" id="detail-close" type="button" aria-label="Close details" data-icon="close"></button>
+      <h2>Chat details</h2>
+    </div>
+    <div class="detail-body" id="detail-body"></div>
+  </aside>
 </div>
 
-<div class="overlay" id="inquiries-overlay" onclick="if(event.target===this)closeInquiries()" style="align-items:center;justify-content:center;">
-  <div style="background:var(--surface1,#141414);border-radius:12px;max-width:92vw;max-height:92vh;width:min(700px,92vw);display:flex;flex-direction:column;overflow:hidden;">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border,#2a2a2a);flex-shrink:0;">
-      <div style="font-size:0.95rem;font-weight:600;">📋 Website Inquiries</div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button onclick="loadInquiries()" style="font-size:0.78rem;background:none;border:1px solid var(--border,#2a2a2a);border-radius:6px;color:var(--text2);padding:6px 10px;cursor:pointer;">↺ Refresh</button>
-        <button onclick="closeInquiries()" style="font-size:0.78rem;background:none;border:1px solid var(--border,#2a2a2a);border-radius:6px;color:var(--text2);padding:6px 10px;cursor:pointer;">✕ Close</button>
-      </div>
+<div class="pop" id="more-pop" role="menu" hidden></div>
+<div class="pop" id="msg-pop" role="menu" hidden></div>
+
+<dialog id="dlg-confirm" aria-labelledby="confirm-title">
+  <form class="dlg" method="dialog">
+    <div class="dlg__head"><h2 id="confirm-title"></h2></div>
+    <div class="dlg__body" id="confirm-body"></div>
+    <div class="dlg__foot">
+      <button class="btn btn--ghost" value="cancel" type="submit">Cancel</button>
+      <button class="btn" id="confirm-ok" value="ok" type="submit"></button>
     </div>
-    <div id="inquiries-list" style="flex:1;overflow-y:auto;padding:12px 16px;">
-      <div style="padding:2rem;text-align:center;color:var(--text3);font-size:0.85rem;">Loading…</div>
+  </form>
+</dialog>
+
+<dialog id="dlg-files" class="wide" aria-labelledby="files-title">
+  <form class="dlg" method="dialog" id="files-form">
+    <div class="dlg__head"><h2 id="files-title">Send files</h2><button class="icon-btn" value="cancel" type="submit" aria-label="Close" data-icon="close"></button></div>
+    <div class="dlg__body">
+      <div class="files" id="files-list"></div>
+      <label class="sr-only" for="files-caption">Caption</label>
+      <input class="field" id="files-caption" maxlength="1024" placeholder="Add a caption (optional)">
     </div>
+    <div class="dlg__foot">
+      <button class="btn btn--ghost" value="cancel" type="submit">Cancel</button>
+      <button class="btn btn--primary" id="files-send" value="send" type="submit">Send</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-forward" aria-labelledby="fwd-title">
+  <form class="dlg" method="dialog">
+    <div class="dlg__head"><h2 id="fwd-title">Forward to</h2><button class="icon-btn" value="cancel" type="submit" aria-label="Close" data-icon="close"></button></div>
+    <div class="dlg__body">
+      <label class="sr-only" for="fwd-search">Search chats</label>
+      <input class="field" id="fwd-search" type="search" placeholder="Search chats" autocomplete="off">
+      <div class="fwd-list" id="fwd-list"></div>
+    </div>
+    <div class="dlg__foot">
+      <button class="btn btn--ghost" value="cancel" type="submit">Cancel</button>
+      <button class="btn btn--primary" id="fwd-send" value="send" type="submit" disabled>Forward</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlg-viewer" class="viewer" aria-label="File viewer">
+  <div class="dlg">
+    <div class="dlg__head">
+      <span class="viewer__name" id="viewer-name"></span>
+      <a class="btn btn--sm" id="viewer-download" href="#" download target="_blank" rel="noopener"><span data-icon="download"></span>Download</a>
+      <button class="icon-btn" id="viewer-close" type="button" aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="viewer__stage" id="viewer-stage"></div>
   </div>
-</div>
+</dialog>
 
-<script>
-// SECURITY FIX: this page used to hold the Supabase SERVICE_ROLE key (full DB access) and a
-// live WhatsApp Graph API access token directly in this file, in plaintext — both were
-// exposed publicly. Neither secret lives here anymore. Every data operation now goes through
-// the dashboard-api Edge Function, authenticated with the short-lived signed session token
-// obtained at login. If that function ever returns 401 (expired/invalid session), we bounce
-// back to the login page automatically.
-const DASHBOARD_API_URL = 'https://qxlwlevbmyyhuooulfza.supabase.co/functions/v1/dashboard-api';
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-function getSessionToken() { return localStorage.getItem('sdf_session_token'); }
-
-async function authFetch(path, options = {}) {
-  const token = getSessionToken();
-  if (!token) { window.location.href = 'index.html'; throw new Error('No session'); }
-  const headers = { ...(options.headers || {}), 'Authorization': `Bearer ${token}` };
-  // Only set JSON content-type when we're not sending FormData (media uploads use FormData,
-  // which needs the browser to set its own multipart boundary header).
-  if (!(options.body instanceof FormData) && options.body) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`${DASHBOARD_API_URL}${path}`, { ...options, headers });
-  if (res.status === 401) {
-    localStorage.removeItem('sdf_session_token');
-    localStorage.removeItem('sdf_user');
-    window.location.href = 'index.html';
-    throw new Error('Session expired');
-  }
-  if (res.status === 403) {
-    try {
-      const info = await res.clone().json();
-      if (info.must_change_password) { window.location.href = 'admin.html#account'; throw new Error('Password change needed'); }
-    } catch (e) { if (e.message === 'Password change needed') throw e; }
-  }
-  return res;
-}
-
-let currentUser = null;
-let conversations = [];
-let activeConvId  = null;
-let activeTab     = 'all';
-let activeConv    = null;
-let currentMessages = [];
-let notifGranted  = false;
-let syncTimer     = null;
-let msgSyncTimer  = null;
-let lastConvIds   = new Set();
-
-// reply / forward / delete state
-let replyingTo    = null;   // { id, wa_message_id, content, sender_label }
-let actionTargetMsg = null; // message object the action-sheet is currently for
-let pendingFile   = null;   // File selected for preview-before-send
-let pendingFileKind = null; // image/video/document
-
-// voice recording
-let mediaRecorder = null;
-let audioChunks   = [];
-let recordStart   = null;
-let recordTimerInt = null;
-
-// chat search
-let chatSearchHits = [];
-let chatSearchIdx  = -1;
-
-window.addEventListener('load', async () => {
-  const stored = localStorage.getItem('sdf_user');
-  const token  = localStorage.getItem('sdf_session_token');
-  if (!stored || !token) { window.location.href = 'index.html'; return; }
-  currentUser = JSON.parse(stored);
-  const initials = (currentUser.full_name || currentUser.email).split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-  document.getElementById('user-avatar').textContent = initials;
-
-  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
-    // Native Capacitor app: WebView can't do Web Push at all, so register a real FCM
-    // device token instead via the native Firebase Messaging plugin.
-    await registerFCM();
-  } else if ('Notification' in window && Notification.permission !== 'denied') {
-    const p = await Notification.requestPermission();
-    notifGranted = p === 'granted';
-    if (!notifGranted) showToast('Notification permission: ' + p);
-  } else if ('Notification' in window) {
-    showToast('Notifications are blocked for this app — enable them in phone Settings');
-  }
-  if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && 'serviceWorker' in navigator) {
-    try {
-      const reg = await navigator.serviceWorker.register('sw.js');
-      if (notifGranted) await subscribeToPush(reg);
-    } catch (e) {
-      console.error('SW registration failed', e);
-      showToast('Service worker error: ' + e.message);
-    }
-  }
-  if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !window.navigator.standalone) {
-    const btn = document.getElementById('install-app-btn');
-    if (btn) btn.style.display = 'block';
-  }
-
-  await loadData();
-  document.getElementById('loading').style.display = 'none';
-  document.getElementById('app').style.display = 'flex';
-  startRealtime();
-
-  // Support deep-linking from app icon shortcuts, e.g. dashboard.html?tab=escalated
-  const tabParam = new URLSearchParams(location.search).get('tab');
-  if (tabParam && ['all', 'bot', 'escalated', 'missed'].includes(tabParam)) {
-    switchTab(tabParam);
-  }
-});
-
-// ───────────────────────── Push notifications ─────────────────────────
-// This public key is safe to have in client-side code — it's the VAPID *public* key, meant to
-// be shared with the browser so it can create a subscription. The matching private key stays
-// server-side only (Supabase secret), never here.
-const VAPID_PUBLIC_KEY = 'BBcS1x9CTarS8p0sdAQF_KjjPiG_0P_vgHsIuMQXNdr43ai1AfJFetaTmPsyIQcpBY5kYn1fBNN-G13m2Fxrt5A';
-
-function urlBase64ToUint8Array(base64String) {
-  const padding = '='.repeat((4 - base64String.length % 4) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(base64);
-  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
-}
-
-// Native app (Capacitor) push registration — uses the native Firebase Messaging plugin
-// (auto-injected as window.Capacitor.Plugins.FirebaseMessaging when built into the Android app).
-async function registerFCM() {
-  try {
-    const FirebaseMessaging = window.Capacitor.Plugins.FirebaseMessaging;
-    if (!FirebaseMessaging) { showToast('FCM plugin not available in this build'); return; }
-
-    const perm = await FirebaseMessaging.requestPermissions();
-    if (perm.receive !== 'granted') { showToast('Notification permission: ' + perm.receive); return; }
-
-    const result = await FirebaseMessaging.getToken();
-    if (!result?.token) { showToast('Could not get FCM device token'); return; }
-
-    const res = await authFetch('/fcm-register', { method: 'POST', body: JSON.stringify({ token: result.token }) });
-    if (res.ok) {
-      notifGranted = true;
-      showToast('Push notifications enabled ✓');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showToast('FCM register failed: ' + (err?.error || res.status));
-    }
-  } catch (e) {
-    console.error('registerFCM failed', e);
-    showToast('FCM error: ' + e.message);
-  }
-}
-
-async function subscribeToPush(registration) {
-  try {
-    let sub = await registration.pushManager.getSubscription();
-    if (!sub) {
-      sub = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-      });
-    }
-    const res = await authFetch('/push-subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub }) });
-    if (res.ok) {
-      showToast('Push notifications enabled ✓');
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showToast('Push subscribe save failed: ' + (err?.error || res.status));
-    }
-  } catch (e) {
-    console.error('Push subscribe failed', e);
-    showToast('Push subscribe error: ' + e.message);
-  }
-}
-
-// ───────────────────────── Install as app (Android/desktop Chrome, Edge, etc.) ─────────────────────────
-let deferredInstallPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  const btn = document.getElementById('install-app-btn');
-  if (btn) btn.style.display = 'block';
-});
-
-async function installApp() {
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    document.getElementById('install-app-btn').style.display = 'none';
-  } else if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
-    alert('To install on iPhone/iPad: tap the Share button (⬆️) in Safari, then "Add to Home Screen".');
-  } else {
-    alert('Your browser doesn\'t support one-tap install here. Open the menu (⋮) and look for "Install app" or "Add to Home Screen".');
-  }
-}
-
-// ───────────────────────── Conversations ─────────────────────────
-async function loadData() {
-  try {
-    const res = await authFetch('/conversations', { method: 'GET' });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (!Array.isArray(data)) return;
-
-    const newIds = new Set(data.map(c => c.id));
-    if (lastConvIds.size > 0) {
-      for (const c of data) {
-        if (!lastConvIds.has(c.id)) {
-          if (notifGranted) new Notification('New message — SDF Inbox', { body: c.last_message || 'New conversation', icon: 'sdf.jpg' });
-          playBeep();
-        }
-      }
-    }
-    lastConvIds = newIds;
-
-    conversations = data.map(c => ({
-      id: c.id,
-      phone_number: c.phone_number || '',
-      contact_name: c.contact_name || '',
-      last_message: c.last_message || '',
-      status: c.status || 'open',
-      updated_at: c.last_message_at || c.created_at,
-      unread_count: c.unread_count || 0,
-      channel: c.channel || 'whatsapp',
-      bot_paused: !!c.bot_paused
-    }));
-
-    // keep any older chats the user loaded with "Load more"
-    if (olderConvs.length) {
-      const have = new Set(conversations.map(c => c.id));
-      conversations = conversations.concat(olderConvs.filter(c => !have.has(c.id)));
-    }
-    if (!loadMoreTouched) hasMore = data.length >= 100;
-
-    // The list is rebuilt every few seconds — keep the open chat pointing at the fresh copy
-    if (activeConvId) {
-      const fresh = conversations.find(c => c.id === activeConvId);
-      if (fresh) activeConv = fresh;
-    }
-
-    updateStats();
-    renderConversations();
-    loadStats();
-  } catch(e) {}
-}
-
-// Accurate counts from the server (total, today's messages, etc.)
-let serverStatsLoaded = false;
-let needsReplyIds = new Set();
-let olderConvs = [];
-let hasMore = false;
-let loadMoreTouched = false;
-let searchResults = null;
-let searchTimer = null;
-let currentSearch = '';
-async function loadStats() {
-  try {
-    const res = await authFetch('/stats', { method: 'GET' });
-    if (!res.ok) return;
-    const s = await res.json();
-    if (typeof s.total !== 'number') return;
-    serverStatsLoaded = true;
-    document.getElementById('stat-active').textContent     = s.active;
-    document.getElementById('stat-escalated').textContent  = s.escalated;
-    document.getElementById('stat-missed').textContent     = s.missed;
-    document.getElementById('stat-total').textContent      = s.total;
-    document.getElementById('stat-today-msgs').textContent = s.today_inbound;
-    document.getElementById('stat-today-cust').textContent = s.today_customers;
-    document.getElementById('stat-today-out').textContent  = s.today_outbound;
-    document.getElementById('stat-need-reply').textContent = s.needs_reply;
-    needsReplyIds = new Set(s.needs_reply_ids || []);
-    const rb = document.getElementById('reply-badge');
-    if (s.needs_reply > 0) { rb.textContent = s.needs_reply; rb.style.display = 'inline-flex'; } else rb.style.display = 'none';
-    renderConversations();
-  } catch(e) {}
-}
-
-function playBeep() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.3, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
-    osc.start(ctx.currentTime); osc.stop(ctx.currentTime + 0.3);
-  } catch(e) {}
-}
-
-function updateStats() {
-  const active    = conversations.filter(c => c.status === 'bot' || c.status === 'open' || c.status === 'active').length;
-  const escalated = conversations.filter(c => c.status === 'escalated').length;
-  const missed    = conversations.filter(c => c.status === 'missed').length;
-  // Local numbers only as a fallback, and only until the server counts have loaded once
-  if (!serverStatsLoaded) {
-    document.getElementById('stat-active').textContent    = active;
-    document.getElementById('stat-escalated').textContent = escalated;
-    document.getElementById('stat-missed').textContent    = missed;
-    document.getElementById('stat-total').textContent     = conversations.length;
-  }
-  const escBadge  = document.getElementById('esc-badge');
-  const missBadge = document.getElementById('miss-badge');
-  if (escalated > 0) { escBadge.textContent = escalated; escBadge.style.display = 'inline-flex'; } else escBadge.style.display = 'none';
-  if (missed > 0)    { missBadge.textContent = missed;    missBadge.style.display = 'inline-flex'; } else missBadge.style.display = 'none';
-}
-
-function switchTab(tab, el) {
-  activeTab = tab;
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  const btn = el || document.querySelector(`.tab[data-tab="${tab}"]`);
-  if (btn) btn.classList.add('active');
-  renderConversations();
-}
-
-function mapConv(c) {
-  return {
-    id: c.id, phone_number: c.phone_number || '', contact_name: c.contact_name || '',
-    last_message: c.last_message || '', status: c.status || 'open',
-    updated_at: c.last_message_at || c.created_at, unread_count: c.unread_count || 0,
-    channel: c.channel || 'whatsapp', bot_paused: !!c.bot_paused
-  };
-}
-
-// Search runs on the server, so it covers ALL chats (not just the 100 loaded ones)
-function filterConversations(query) {
-  currentSearch = (query || '').trim();
-  clearTimeout(searchTimer);
-  if (currentSearch.length < 2) { searchResults = null; renderConversations(); return; }
-  renderConversations(); // instant local filter while the server answers
-  searchTimer = setTimeout(async () => {
-    const q = currentSearch;
-    try {
-      const res = await authFetch('/conversations?limit=100&q=' + encodeURIComponent(q), { method: 'GET' });
-      if (!res.ok || q !== currentSearch) return;
-      const data = await res.json();
-      if (Array.isArray(data)) { searchResults = data.map(mapConv); renderConversations(); }
-    } catch(e) {}
-  }, 300);
-}
-
-async function loadMoreConversations() {
-  const btn = document.getElementById('load-more-btn');
-  if (btn) btn.textContent = 'Loading…';
-  try {
-    const offset = 100 + olderConvs.length;
-    const res = await authFetch('/conversations?limit=100&offset=' + offset, { method: 'GET' });
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-    loadMoreTouched = true;
-    const have = new Set(conversations.map(c => c.id));
-    const fresh = data.map(mapConv).filter(c => !have.has(c.id));
-    olderConvs = olderConvs.concat(fresh);
-    conversations = conversations.concat(fresh);
-    hasMore = data.length >= 100;
-  } catch(e) { showToast('Could not load more'); }
-  renderConversations();
-}
-
-function renderConversations() {
-  const search = currentSearch;
-  let list = (search.length >= 2 && searchResults) ? searchResults : conversations;
-  if (activeTab === 'reply')       list = list.filter(c => needsReplyIds.has(c.id));
-  else if (activeTab === 'unread') list = list.filter(c => c.unread_count > 0);
-  else if (activeTab !== 'all')    list = list.filter(c => c.status === activeTab);
-  if (search && !(search.length >= 2 && searchResults)) {
-    const q = search.toLowerCase();
-    list = list.filter(c => (c.contact_name||c.phone_number||'').toLowerCase().includes(q) || (c.phone_number||'').includes(q) || (c.last_message||'').toLowerCase().includes(q));
-  }
-  const container = document.getElementById('conv-list');
-  const showMore = hasMore && !search && (activeTab === 'all');
-  const moreBtn = showMore ? '<button class="load-more" id="load-more-btn" onclick="loadMoreConversations()">Load older chats</button>' : '';
-  if (!list.length) { container.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--text3);font-size:0.8rem;">No conversations</div>' + moreBtn; return; }
-  container.innerHTML = list.map(conv => {
-    const name     = conv.contact_name || conv.phone_number || 'Unknown';
-    const initials = name.slice(0,2).toUpperCase();
-    const time     = formatTime(conv.updated_at);
-    const isActive = conv.id === activeConvId;
-    const statusCl = conv.status || 'open';
-    const chTag    = conv.channel === 'facebook' ? '<span class="ch-tag fb">FB</span>' : '<span class="ch-tag wa">WA</span>';
-    return `<div class="conv-item ${isActive ? 'active' : ''}" onclick="openConversation('${conv.id}')">
-      <div class="conv-avatar">${initials}</div>
-      <div class="conv-info">
-        <div class="conv-top">
-          <div class="conv-name">${chTag}${escapeHtml(name)}</div>
-          <div class="conv-time">${time}</div>
-        </div>
-        <div class="conv-preview">
-          <span class="status-dot ${statusCl}"></span>
-          ${escapeHtml(conv.last_message || 'No messages')}
-        </div>
-      </div>
-      ${conv.unread_count > 0 ? '<div class="unread-dot"></div>' : ''}
-    </div>`;
-  }).join('') + moreBtn;
-}
-
-// Second line under the contact name: phone number for WhatsApp, channel name for Facebook
-function contactSubLabel(conv) {
-  return conv.channel === 'facebook' ? 'Facebook Messenger' : (conv.phone_number || '');
-}
-
-// ───────────────────────── Open conversation ─────────────────────────
-async function openConversation(id) {
-  activeConvId = id;
-  activeConv   = conversations.find(c => c.id === id);
-  if (!activeConv) return;
-  cancelReply();
-  toggleChatSearch(true);
-  renderConversations(document.querySelector('.search-input')?.value || '');
-  const header = document.getElementById('chat-header');
-  header.style.display = 'flex';
-  // Facebook chats: text only for now — hide the file and voice-note buttons
-  const isFb = activeConv.channel === 'facebook';
-  document.querySelector('label.attach-btn').style.display = isFb ? 'none' : 'flex';
-  document.getElementById('mic-btn').style.display = isFb ? 'none' : 'flex';
-  document.getElementById('reply-bar').style.display = 'flex';
-  const name = activeConv.contact_name || activeConv.phone_number || 'Unknown';
-  document.getElementById('ch-avatar').textContent = name.slice(0,2).toUpperCase();
-  document.getElementById('ch-name').textContent   = name;
-  document.getElementById('ch-sub').innerHTML = `<span class="chip ${activeConv.status||'open'}">${statusLabel(activeConv.status)}</span> · ${escapeHtml(contactSubLabel(activeConv))}`;
-  await loadMessages(id);
-  markIncomingAsRead(id);
-  updateDetailPanel(activeConv);
-  clearInterval(msgSyncTimer);
-  msgSyncTimer = setInterval(() => loadMessages(id), 3000);
-  if (window.innerWidth <= 900) mobileNav('chat');
-}
-
-// ───────────────────────── Messages ─────────────────────────
-async function loadMessages(convId) {
-  try {
-    const res = await authFetch(`/messages?conversation_id=${encodeURIComponent(convId)}`, { method: 'GET' });
-    if (!res.ok) return;
-    const raw = await res.json();
-    currentMessages = raw;
-    renderMessages(raw);
-  } catch(e) {}
-}
-
-function renderMessages(messages) {
-  const container = document.getElementById('messages');
-  if (!messages.length) {
-    container.innerHTML = '<div class="empty-state"><div class="empty-icon">💬</div><div class="empty-text">No messages yet</div></div>';
-    return;
-  }
-  const scrolledToBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
-
-  let html = '<div class="date-divider">Today</div>';
-  messages.forEach(msg => {
-    if (msg.message_type === 'system') {
-      html += `<div class="date-divider"><span style="background:var(--warn-bg);color:var(--warn);border:1px solid #3d2a00;border-radius:20px;padding:2px 10px;font-size:0.68rem;">${escapeHtml(msg.content||'')}</span></div>`;
-      return;
-    }
-    const isOutgoing = msg.direction === 'outbound';
-    const rowClass   = isOutgoing ? 'outgoing' : 'incoming';
-    const deletedCl  = msg.is_deleted ? ' deleted' : '';
-    const avatar     = isOutgoing ? (msg.sender_type === 'agent' ? '🧑' : '⚡') : '👤';
-
-    let bubbleContent;
-    if (msg.is_deleted) {
-      bubbleContent = '🚫 This message was deleted';
-    } else {
-      const mtype = msg.message_type || 'text';
-      if      (mtype === 'image'    && msg.media_url) bubbleContent = `<img src="${msg.media_url}" style="max-width:220px;border-radius:8px;display:block;cursor:zoom-in;" onclick="openFileViewer('${jsEsc(msg.media_url)}', '${jsEsc(msg.content || 'image.jpg')}')" onerror="this.outerHTML='[Image]'">` + (msg.content ? `<div style="margin-top:4px">${escapeHtml(msg.content)}</div>` : '');
-      else if (mtype === 'audio'    && msg.media_url) bubbleContent = `<audio controls style="max-width:220px"><source src="${msg.media_url}"></audio>`;
-      else if (mtype === 'video'    && msg.media_url) bubbleContent = `<video controls style="max-width:220px;border-radius:8px;cursor:zoom-in;" onclick="if(this.paused){openFileViewer('${jsEsc(msg.media_url)}', '${jsEsc(msg.content || 'video.mp4')}')}"><source src="${msg.media_url}"></video>` + (msg.content ? `<div style="margin-top:4px">${escapeHtml(msg.content)}</div>` : '');
-      else if (mtype === 'document') {
-        if (msg.media_url) {
-          const fname = msg.content || 'document';
-          const ext = fname.split('.').pop()?.toLowerCase() || 'file';
-          const icon = ext === 'pdf' ? '📄' : ext.includes('doc') ? '📝' : ext.includes('xls') ? '📊' : ext.includes('ppt') ? '📽️' : IMAGE_EXTS.includes(ext) ? '🖼️' : '📎';
-          bubbleContent = `<a href="javascript:void(0)" onclick="openFileViewer('${jsEsc(msg.media_url)}', '${jsEsc(fname)}')" style="display:flex;align-items:center;gap:8px;color:var(--accent);text-decoration:none;padding:4px 0;cursor:pointer;">${icon} <span style="text-decoration:underline;">${escapeHtml(fname)}</span></a>`;
-        } else {
-          const fname = msg.content || 'document';
-          const ext = fname.split('.').pop()?.toLowerCase() || '';
-          const icon = ext === 'pdf' ? '📄' : ext.includes('doc') ? '📝' : ext.includes('xls') ? '📊' : '📎';
-          bubbleContent = `<span style="display:flex;align-items:center;gap:8px;color:var(--text2);">${icon} ${escapeHtml(fname)}</span>`;
-        }
-      }
-      else bubbleContent = escapeHtml(msg.content || '');
-    }
-
-    let replyHtml = '';
-    if (!msg.is_deleted && msg.reply_preview) {
-      replyHtml = `<div class="reply-quote"><div class="rq-sender">${escapeHtml(msg.reply_sender||'Message')}</div><div class="rq-text">${escapeHtml(msg.reply_preview)}</div></div>`;
-    }
-
-    let ticksHtml = '';
-    if (isOutgoing && !msg.is_deleted) {
-      ticksHtml = `<span class="msg-ticks">${tickSvg(msg.status)}</span>`;
-    }
-
-    let senderTagHtml = '';
-    if (isOutgoing && !msg.is_deleted) {
-      if (msg.sender_type === 'bot') {
-        if (msg.confidence_score != null) {
-          const pct   = Math.round(msg.confidence_score * 100);
-          const color = pct >= 70 ? 'var(--accent)' : pct >= 50 ? 'var(--warn)' : 'var(--danger)';
-          senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;gap:6px;"><span class="bot-tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid #134e48;border-radius:4px;padding:1px 5px;font-size:0.6rem;font-weight:500;">Bot</span><span style="display:inline-block;width:40px;height:3px;border-radius:2px;background:${color};opacity:0.7;"></span><span>${pct}% confidence</span></div>`;
-        } else {
-          senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;"><span class="bot-tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid #134e48;border-radius:4px;padding:1px 5px;font-size:0.6rem;font-weight:500;">Bot</span></div>`;
-        }
-      } else if (msg.sender_type === 'agent') {
-        senderTagHtml = `<div class="msg-meta-row" style="margin-top:3px;color:var(--accent);">Agent reply</div>`;
-      }
-    }
-
-    html += `<div class="msg-row ${rowClass}${deletedCl}" data-msg-id="${msg.id}">
-      ${!isOutgoing ? `<div class="msg-avatar">${avatar}</div>` : ''}
-      <button class="msg-actions-btn" onclick="openActionSheet('${msg.id}')" title="Options">⋮</button>
-      <div class="bubble-wrap">
-        <div class="bubble">${replyHtml}${bubbleContent}</div>
-        <div class="msg-meta-row"><span class="msg-time">${formatClock(msg.sent_at)}</span>${ticksHtml}</div>
-        ${senderTagHtml}
-      </div>
-      ${isOutgoing ? `<div class="msg-avatar">${avatar}</div>` : ''}
-    </div>`;
-  });
-  container.innerHTML = html;
-  if (scrolledToBottom) container.scrollTop = container.scrollHeight;
-}
-
-function tickSvg(status) {
-  if (status === 'read') return `<svg class="tick-read" viewBox="0 0 16 11" fill="none"><path d="M1 5.5L4.5 9L11 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 5.5L8.5 9L15 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  if (status === 'delivered') return `<svg class="tick-delivered" viewBox="0 0 16 11" fill="none"><path d="M1 5.5L4.5 9L11 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 5.5L8.5 9L15 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  if (status === 'failed') return `<span class="tick-failed">!</span>`;
-  return `<svg class="tick-sent" viewBox="0 0 12 11" fill="none"><path d="M1 5.5L4.5 9L11 1.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-}
-
-// ───────────────────────── Mark inbound as read (blue tick on customer's side) ─────────────────────────
-async function markIncomingAsRead(convId) {
-  try {
-    await authFetch('/mark-read', { method: 'POST', body: JSON.stringify({ conversation_id: convId }) });
-  } catch(e) {}
-}
-
-// ───────────────────────── Send text reply (with optional quote) ─────────────────────────
-async function sendReply() {
-  const input = document.getElementById('reply-input');
-  const text  = input.value.trim();
-  if (!text || !activeConvId) return;
-  const conv = conversations.find(c => c.id === activeConvId);
-  if (!conv?.phone_number) { showToast('No phone number'); return; }
-
-  const btn = document.getElementById('send-btn');
-  if (btn) btn.disabled = true;
-  input.value = '';
-  autoResize(input);
-  const replyCtx = replyingTo;
-  cancelReply();
-
-  try {
-    const res = await authFetch('/send-text', {
-      method: 'POST',
-      body: JSON.stringify({ conversation_id: activeConvId, text, reply_to: replyCtx || undefined })
-    });
-    if (res.ok) {
-      showToast('Sent ✓');
-      await loadMessages(activeConvId);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showToast('Failed: ' + (err?.error || 'Error'));
-    }
-  } catch(e) { showToast('Connection error'); }
-  finally { if (btn) btn.disabled = false; }
-}
-
-// ───────────────────────── Quick replies ─────────────────────────
-const DEFAULT_QR = [
-  'Hi! Thanks for contacting SDF Clothing. How can we help you today?',
-  'Could you please share the product type, quantity and design details so we can prepare a quote?',
-  'Thank you! Our team will get back to you shortly.',
-  'Could you please share your email address so we can send the details?'
-];
-function getQR() {
-  try { const v = JSON.parse(localStorage.getItem('sdf_quick_replies') || 'null'); if (Array.isArray(v)) return v; } catch(e) {}
-  return DEFAULT_QR.slice();
-}
-function saveQR(list) { try { localStorage.setItem('sdf_quick_replies', JSON.stringify(list)); } catch(e) {} }
-function toggleQuickReplies() {
-  const panel = document.getElementById('qr-panel');
-  if (panel.classList.contains('show')) { panel.classList.remove('show'); return; }
-  renderQuickReplies();
-  panel.classList.add('show');
-}
-function renderQuickReplies() {
-  const list = getQR();
-  document.getElementById('qr-panel').innerHTML =
-    list.map((t, i) => `<div class="qr-item" onclick="useQuickReply(${i})"><span>${escapeHtml(t)}</span><button class="qr-del" title="Delete" onclick="event.stopPropagation();deleteQuickReply(${i})">✕</button></div>`).join('') +
-    '<div class="qr-add" onclick="addQuickReply()">+ Add new quick reply</div>';
-}
-function useQuickReply(i) {
-  const t = getQR()[i]; if (t == null) return;
-  const input = document.getElementById('reply-input');
-  input.value = t; autoResize(input); input.focus();
-  document.getElementById('qr-panel').classList.remove('show');
-}
-function addQuickReply() {
-  const t = prompt('New quick reply text:');
-  if (!t || !t.trim()) return;
-  const list = getQR(); list.push(t.trim()); saveQR(list); renderQuickReplies();
-}
-function deleteQuickReply(i) {
-  const list = getQR(); list.splice(i, 1); saveQR(list); renderQuickReplies();
-}
-
-function handleReplyKey(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(); } }
-function autoResize(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px'; }
-
-// ───────────────────────── Reply / quote UI ─────────────────────────
-function setReplyTarget(msg) {
-  replyingTo = {
-    id: msg.id,
-    wa_message_id: msg.wa_message_id,
-    content: msg.content || (msg.message_type !== 'text' ? `[${msg.message_type}]` : ''),
-    sender_label: msg.direction === 'outbound' ? 'You' : (activeConv?.contact_name || activeConv?.phone_number || 'Customer')
-  };
-  document.getElementById('rpb-sender').textContent = `Replying to ${replyingTo.sender_label}`;
-  document.getElementById('rpb-text').textContent = replyingTo.content || '[media]';
-  document.getElementById('reply-preview-bar').classList.add('show');
-  document.getElementById('reply-input').focus();
-}
-function cancelReply() { replyingTo = null; document.getElementById('reply-preview-bar').classList.remove('show'); }
-
-// ───────────────────────── Message action sheet ─────────────────────────
-function openActionSheet(msgId) {
-  actionTargetMsg = currentMessages.find(m => m.id === msgId);
-  if (!actionTargetMsg) return;
-  document.getElementById('sheet-delete').style.display = actionTargetMsg.is_deleted ? 'none' : 'flex';
-  document.getElementById('action-sheet-overlay').classList.add('show');
-}
-function closeActionSheet() { document.getElementById('action-sheet-overlay').classList.remove('show'); actionTargetMsg = null; }
-
-function actionReply() { if (actionTargetMsg) setReplyTarget(actionTargetMsg); closeActionSheet(); }
-
-function actionCopy() {
-  if (actionTargetMsg) {
-    navigator.clipboard?.writeText(actionTargetMsg.content || '').then(()=>showToast('Copied ✓')).catch(()=>showToast('Copy failed'));
-  }
-  closeActionSheet();
-}
-
-async function actionDelete() {
-  if (!actionTargetMsg) return closeActionSheet();
-  const id = actionTargetMsg.id;
-  closeActionSheet();
-  try {
-    await authFetch('/message-delete', { method: 'PATCH', body: JSON.stringify({ message_id: id }) });
-    showToast('Message deleted');
-    await loadMessages(activeConvId);
-  } catch(e) { showToast('Delete failed'); }
-}
-
-function actionForward() {
-  if (!actionTargetMsg) return closeActionSheet();
-  closeActionSheet();
-  openForwardModal();
-}
-
-// ───────────────────────── Forward modal ─────────────────────────
-function openForwardModal() {
-  document.getElementById('fwd-search-input').value = '';
-  renderForwardList('');
-  document.getElementById('fwd-modal-overlay').classList.add('show');
-}
-function closeForwardModal() { document.getElementById('fwd-modal-overlay').classList.remove('show'); }
-
-// File viewer: click any image/document bubble to open it large in-app (zoom for images,
-// in-browser preview for PDFs/Office docs) — never auto-downloads. A separate Download button
-// is always available for when the file is actually needed locally.
-const IMAGE_EXTS = ['jpg','jpeg','png','gif','webp','bmp','svg'];
-const OFFICE_EXTS = ['doc','docx','xls','xlsx','ppt','pptx'];
-
-function openFileViewer(url, filename) {
-  if (!url) return;
-  const name = filename || url.split('/').pop().split('?')[0] || 'file';
-  const ext = (name.split('.').pop() || '').toLowerCase();
-
-  document.getElementById('file-viewer-name').textContent = name;
-  const dl = document.getElementById('file-viewer-download');
-  dl.href = url;
-  dl.setAttribute('download', name);
-
-  const content = document.getElementById('file-viewer-content');
-  if (IMAGE_EXTS.includes(ext)) {
-    content.innerHTML = `<img src="${url}" style="max-width:100%;max-height:88vh;object-fit:contain;display:block;">`;
-  } else if (ext === 'pdf') {
-    // Browsers render PDFs natively inside an iframe — real in-app zoom/scroll, no download needed
-    content.innerHTML = `<iframe src="${url}" style="width:100%;height:80vh;border:0;background:#fff;"></iframe>`;
-  } else if (OFFICE_EXTS.includes(ext)) {
-    // No native browser preview for Word/Excel/PowerPoint — use Google's public viewer, which
-    // works for any URL that's already publicly reachable (our Supabase storage URLs are).
-    const viewerUrl = 'https://docs.google.com/gviewer?embedded=true&url=' + encodeURIComponent(url);
-    content.innerHTML = `<iframe src="${viewerUrl}" style="width:100%;height:80vh;border:0;background:#fff;"></iframe>`;
-  } else if (ext === 'mp4' || ext === '3gp' || ext === 'mov') {
-    content.innerHTML = `<video src="${url}" controls autoplay style="max-width:100%;max-height:88vh;"></video>`;
-  } else if (ext === 'mp3' || ext === 'ogg' || ext === 'oga' || ext === 'aac' || ext === 'm4a' || ext === 'amr') {
-    content.innerHTML = `<div style="padding:40px;text-align:center;color:var(--text2);"><div style="font-size:2.5rem;margin-bottom:12px;">🎵</div><audio src="${url}" controls autoplay></audio></div>`;
-  } else {
-    content.innerHTML = `<div style="padding:40px;text-align:center;color:var(--text2);"><div style="font-size:2.5rem;margin-bottom:12px;">📎</div>Preview not available for this file type.<br>Use Download to save it.</div>`;
-  }
-
-  document.getElementById('file-viewer-overlay').classList.add('show');
-}
-
-function closeFileViewer() {
-  document.getElementById('file-viewer-overlay').classList.remove('show');
-  document.getElementById('file-viewer-content').innerHTML = ''; // stop video/audio playback, free memory
-}
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeFileViewer(); closeInquiries(); }
-});
-
-// ───────────────────────── Website Inquiries (Cloudflare D1 leads) ─────────────────────────
-const INQUIRY_STATUSES = ['pending', 'contacted', 'quoted', 'won', 'lost', 'spam'];
-const INQUIRY_STATUS_COLORS = { pending: 'var(--warn)', contacted: 'var(--accent)', quoted: 'var(--accent)', won: 'var(--accent)', lost: 'var(--text3)', spam: 'var(--danger)' };
-
-function openInquiries() {
-  document.getElementById('inquiries-overlay').classList.add('show');
-  loadInquiries();
-}
-function closeInquiries() {
-  document.getElementById('inquiries-overlay').classList.remove('show');
-}
-
-async function loadInquiries() {
-  const box = document.getElementById('inquiries-list');
-  box.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--text3);font-size:0.85rem;">Loading…</div>';
-  try {
-    const res = await authFetch('/inquiries', { method: 'GET' });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      box.innerHTML = `<div style="padding:2rem;text-align:center;color:var(--danger);font-size:0.85rem;">Failed to load: ${escapeHtml(err?.error || res.status)}</div>`;
-      return;
-    }
-    const rows = await res.json();
-    renderInquiries(rows);
-  } catch (e) {
-    box.innerHTML = `<div style="padding:2rem;text-align:center;color:var(--danger);font-size:0.85rem;">Connection error</div>`;
-  }
-}
-
-function renderInquiries(rows) {
-  const box = document.getElementById('inquiries-list');
-  if (!rows || !rows.length) {
-    box.innerHTML = '<div style="padding:2rem;text-align:center;color:var(--text3);font-size:0.85rem;">No inquiries yet.</div>';
-    return;
-  }
-  box.innerHTML = rows.map(r => {
-    const status = r.status || 'pending';
-    const color = INQUIRY_STATUS_COLORS[status] || 'var(--text3)';
-    const dateStr = r.submitted_at ? new Date(r.submitted_at).toLocaleString() : '';
-    const statusOptions = INQUIRY_STATUSES.map(s => `<option value="${s}" ${s === status ? 'selected' : ''}>${s.charAt(0).toUpperCase() + s.slice(1)}</option>`).join('');
-    return `
-      <div style="background:var(--surface2,#1c1c1c);border:1px solid var(--border,#2a2a2a);border-radius:10px;padding:12px 14px;margin-bottom:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
-          <div style="min-width:0;">
-            <div style="font-weight:600;font-size:0.9rem;">${escapeHtml(r.name || 'Unknown')}</div>
-            <div style="font-size:0.75rem;color:var(--text2);margin-top:2px;">${escapeHtml(r.company || '')}${r.company && r.country ? ' · ' : ''}${escapeHtml(r.country || '')}</div>
-          </div>
-          <select onchange="updateInquiryStatus(${r.id}, this.value)" style="background:var(--surface1,#141414);border:1px solid var(--border,#2a2a2a);color:${color};border-radius:6px;padding:4px 8px;font-size:0.75rem;font-weight:600;flex-shrink:0;">
-            ${statusOptions}
-          </select>
-        </div>
-        <div style="font-size:0.8rem;color:var(--text);margin-top:8px;white-space:pre-wrap;max-height:100px;overflow-y:auto;line-height:1.4;">${escapeHtml(r.message || '')}</div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:0.72rem;color:var(--text2);">
-          ${r.email ? `<a href="mailto:${escapeHtml(r.email)}" style="color:var(--accent);text-decoration:none;">✉ ${escapeHtml(r.email)}</a>` : ''}
-          ${r.whatsapp ? `<span>📱 ${escapeHtml(r.whatsapp)}</span>` : ''}
-          ${r.category ? `<span>🏷 ${escapeHtml(r.category)}</span>` : ''}
-          ${r.quantity ? `<span>📦 ${escapeHtml(String(r.quantity))}</span>` : ''}
-        </div>
-        <div style="font-size:0.68rem;color:var(--text3);margin-top:6px;">${escapeHtml(r.reference_id || '')} · ${escapeHtml(dateStr)}</div>
-      </div>`;
-  }).join('');
-}
-
-async function updateInquiryStatus(id, status) {
-  try {
-    const res = await authFetch('/inquiries-status', { method: 'PATCH', body: JSON.stringify({ id, status }) });
-    if (res.ok) showToast('Status updated ✓');
-    else showToast('Failed to update status');
-  } catch (e) {
-    showToast('Connection error');
-  }
-}
-
-let fwdSelectedId = null;
-function renderForwardList(q) {
-  const query = (q||'').toLowerCase();
-  const list = conversations.filter(c => (c.contact_name||c.phone_number||'').toLowerCase().includes(query));
-  const el = document.getElementById('fwd-list');
-  el.innerHTML = list.map(c => {
-    const name = c.contact_name || c.phone_number || 'Unknown';
-    return `<div class="fwd-item" onclick="selectForwardTarget('${c.id}')" style="${fwdSelectedId===c.id?'background:var(--surface3)':''}">
-      <div class="conv-avatar">${name.slice(0,2).toUpperCase()}</div>
-      <div>${escapeHtml(name)}</div>
-    </div>`;
-  }).join('') || '<div style="padding:1rem;color:var(--text3);font-size:0.8rem;">No conversations found</div>';
-}
-function selectForwardTarget(id) { fwdSelectedId = id; renderForwardList(document.getElementById('fwd-search-input').value); }
-
-async function confirmForward() {
-  if (!fwdSelectedId || !actionTargetMsg) { showToast('Select a conversation'); return; }
-  const target = conversations.find(c => c.id === fwdSelectedId);
-  if (!target?.phone_number) { showToast('No phone number'); return; }
-  const msg = actionTargetMsg;
-  closeForwardModal();
-  try {
-    const res = await authFetch('/forward', {
-      method: 'POST',
-      body: JSON.stringify({ message_id: msg.id, target_conversation_id: target.id })
-    });
-    if (res.ok) {
-      showToast('Forwarded ✓');
-      if (target.id === activeConvId) await loadMessages(activeConvId);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showToast('Forward failed' + (err?.error ? ': ' + err.error : ''));
-    }
-  } catch(e) { showToast('Forward failed'); }
-  fwdSelectedId = null;
-}
-
-// ───────────────────────── Media preview before send ─────────────────────────
-function handleFileSelect(input) {
-  const file = input.files[0];
-  input.value = '';
-  if (!file || !activeConvId) return;
-  pendingFile = file;
-  pendingFileKind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'document';
-
-  const preview = document.getElementById('media-modal-preview');
-  if (pendingFileKind === 'image') {
-    preview.innerHTML = `<img src="${URL.createObjectURL(file)}">`;
-  } else if (pendingFileKind === 'video') {
-    preview.innerHTML = `<video src="${URL.createObjectURL(file)}" controls></video>`;
-  } else {
-    preview.innerHTML = `<div class="media-modal-file">📎<br>${escapeHtml(file.name)}</div>`;
-  }
-  document.getElementById('media-caption-input').value = '';
-  document.getElementById('media-modal-overlay').classList.add('show');
-}
-
-function cancelMediaPreview() {
-  document.getElementById('media-modal-overlay').classList.remove('show');
-  pendingFile = null; pendingFileKind = null;
-}
-
-async function confirmSendMedia() {
-  const file = pendingFile;
-  const kind = pendingFileKind;
-  const caption = document.getElementById('media-caption-input').value.trim();
-  document.getElementById('media-modal-overlay').classList.remove('show');
-  pendingFile = null; pendingFileKind = null;
-  if (!file || !activeConvId) return;
-  await uploadAndSendMedia(file, kind, caption);
-}
-
-async function uploadAndSendMedia(file, kind, caption) {
-  const conv = conversations.find(c => c.id === activeConvId);
-  if (!conv?.phone_number) { showToast('No phone number'); return; }
-  showToast('Uploading…');
-  try {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('conversation_id', activeConvId);
-    formData.append('kind', kind);
-    if (caption) formData.append('caption', caption);
-
-    const res = await authFetch('/send-media', { method: 'POST', body: formData });
-    if (res.ok) {
-      showToast('Sent ✓');
-      await loadMessages(activeConvId);
-    } else {
-      const err = await res.json().catch(() => ({}));
-      showToast('Send failed: ' + (err?.error || 'Error'));
-    }
-  } catch(e) { showToast('Error: ' + e.message); }
-}
-
-// ───────────────────────── Voice notes ─────────────────────────
-async function startVoiceRecording() {
-  if (!activeConvId) { showToast('Select a conversation first'); return; }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mime = MediaRecorder.isTypeSupported('audio/ogg;codecs=opus') ? 'audio/ogg;codecs=opus' : 'audio/webm;codecs=opus';
-    mediaRecorder = new MediaRecorder(stream, { mimeType: mime });
-    audioChunks = [];
-    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-    mediaRecorder.start();
-    recordStart = Date.now();
-    document.getElementById('reply-bar').style.display = 'none';
-    document.getElementById('voice-bar').classList.add('show');
-    recordTimerInt = setInterval(() => {
-      const s = Math.floor((Date.now() - recordStart) / 1000);
-      document.getElementById('voice-time').textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
-    }, 250);
-  } catch(e) { showToast('Microphone access denied'); }
-}
-
-function stopRecorderInternal() {
-  clearInterval(recordTimerInt);
-  document.getElementById('voice-bar').classList.remove('show');
-  document.getElementById('reply-bar').style.display = 'flex';
-  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-    mediaRecorder.stream.getTracks().forEach(t => t.stop());
-    mediaRecorder.stop();
-  }
-}
-
-function cancelVoiceRecording() {
-  audioChunks = [];
-  stopRecorderInternal();
-}
-
-function stopAndSendVoice() {
-  if (!mediaRecorder) return;
-  const mime = mediaRecorder.mimeType;
-  mediaRecorder.onstop = async () => {
-    const blob = new Blob(audioChunks, { type: mime });
-    audioChunks = [];
-    if (blob.size < 500) { showToast('Recording too short'); return; }
-    const ext = mime.includes('ogg') ? 'ogg' : 'webm';
-    const file = new File([blob], `voice-note.${ext}`, { type: mime });
-    if (!mime.includes('ogg')) showToast('Sending voice note (browser format) — file will still arrive as audio');
-    await uploadAndSendMedia(file, 'audio', '');
-  };
-  stopRecorderInternal();
-}
-
-// ───────────────────────── In-chat search ─────────────────────────
-function toggleChatSearch(forceClose) {
-  const bar = document.getElementById('chat-search-bar');
-  const willShow = forceClose ? false : !bar.classList.contains('show');
-  bar.classList.toggle('show', willShow);
-  if (!willShow) {
-    document.getElementById('chat-search-input').value = '';
-    clearSearchHighlights();
-  } else {
-    document.getElementById('chat-search-input').focus();
-  }
-}
-
-function clearSearchHighlights() {
-  document.querySelectorAll('.search-hit, .search-hit-active').forEach(el => el.classList.remove('search-hit','search-hit-active'));
-  chatSearchHits = []; chatSearchIdx = -1;
-  document.getElementById('chat-search-nav').textContent = '0/0';
-}
-
-function runChatSearch(q) {
-  clearSearchHighlights();
-  const query = q.trim().toLowerCase();
-  if (!query) return;
-  document.querySelectorAll('.msg-row .bubble').forEach(bubble => {
-    if ((bubble.textContent || '').toLowerCase().includes(query)) {
-      bubble.classList.add('search-hit');
-      chatSearchHits.push(bubble);
-    }
-  });
-  document.getElementById('chat-search-nav').textContent = `${chatSearchHits.length?1:0}/${chatSearchHits.length}`;
-  if (chatSearchHits.length) { chatSearchIdx = 0; focusSearchHit(); }
-}
-
-function chatSearchNav(dir) {
-  if (!chatSearchHits.length) return;
-  if (chatSearchIdx >= 0) chatSearchHits[chatSearchIdx].classList.remove('search-hit-active');
-  chatSearchIdx = (chatSearchIdx + dir + chatSearchHits.length) % chatSearchHits.length;
-  focusSearchHit();
-}
-
-function focusSearchHit() {
-  const el = chatSearchHits[chatSearchIdx];
-  el.classList.add('search-hit-active');
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  document.getElementById('chat-search-nav').textContent = `${chatSearchIdx+1}/${chatSearchHits.length}`;
-}
-
-// ───────────────────────── Detail panel / actions ─────────────────────────
-function detectCountry(phone) {
-  if (!phone) return '—';
-  const p = phone.replace(/[^0-9+]/g, '');
-  const codes = [
-    ['880','Bangladesh'], ['1','USA/Canada'], ['44','UK'], ['49','Germany'], ['33','France'],
-    ['39','Italy'], ['34','Spain'], ['31','Netherlands'], ['61','Australia'], ['64','New Zealand'],
-    ['91','India'], ['92','Pakistan'], ['86','China'], ['81','Japan'], ['82','South Korea'],
-    ['971','UAE'], ['966','Saudi Arabia'], ['60','Malaysia'], ['65','Singapore'], ['62','Indonesia'],
-    ['90','Turkey'], ['20','Egypt'], ['27','South Africa'], ['7','Russia'], ['55','Brazil'],
-    ['52','Mexico'], ['234','Nigeria'], ['254','Kenya'], ['46','Sweden'], ['41','Switzerland']
-  ];
-  const digits = p.replace('+','');
-  const sorted = [...codes].sort((a,b) => b[0].length - a[0].length);
-  for (const [code, name] of sorted) if (digits.startsWith(code)) return name;
-  return 'Unknown';
-}
-
-function updateDetailPanel(conv) {
-  const isFb = conv.channel === 'facebook';
-  document.getElementById('detail-contact').innerHTML = `
-    <div class="detail-row"><span class="detail-key">Name</span><span class="detail-val">${escapeHtml(conv.contact_name||'—')}</span></div>
-    <div class="detail-row"><span class="detail-key">${isFb ? 'Facebook ID' : 'Number'}</span><span class="detail-val">${escapeHtml(conv.phone_number||'—')}</span></div>
-    <div class="detail-row"><span class="detail-key">Country</span><span class="detail-val">${escapeHtml(isFb ? '—' : detectCountry(conv.phone_number))}</span></div>
-    <div class="detail-row"><span class="detail-key">Channel</span><span class="detail-val">${isFb ? 'Facebook Messenger' : 'WhatsApp'}</span></div>`;
-  const realMsgs = currentMessages.filter(m => m.message_type !== 'system');
-  document.getElementById('detail-conv').innerHTML = `
-    <div class="detail-row"><span class="detail-key">Status</span><span class="detail-val"><span class="chip ${conv.status||'open'}">${statusLabel(conv.status)}</span></span></div>
-    <div class="detail-row"><span class="detail-key">Messages</span><span class="detail-val">${realMsgs.length}</span></div>
-    <div class="detail-row"><span class="detail-key">Last update</span><span class="detail-val">${formatTime(conv.updated_at)}</span></div>`;
-
-  const botScores = currentMessages.filter(m => m.sender_type === 'bot' && m.confidence_score != null).map(m => m.confidence_score);
-  const confBox = document.getElementById('detail-confidence-box');  if (confBox) {
-    if (botScores.length) {
-      const avg = botScores.reduce((a,b)=>a+b,0) / botScores.length;
-      const pct = Math.round(avg * 100);
-      const color = pct >= 70 ? 'var(--accent)' : pct >= 50 ? 'var(--warn)' : 'var(--danger)';
-      const note  = pct >= 70 ? 'High confidence — bot handled well' : pct >= 50 ? 'Medium confidence' : 'Low — consider escalating';
-      confBox.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <div style="flex:1;height:6px;background:var(--surface3);border-radius:3px;overflow:hidden;margin-right:8px;"><div style="width:${pct}%;height:100%;background:${color};"></div></div>
-          <span style="font-size:0.78rem;color:${color};font-weight:600;">${pct}%</span>
-        </div>
-        <div style="font-size:0.7rem;color:var(--text3);">${note}</div>`;
-    } else {
-      confBox.innerHTML = `<div style="font-size:0.78rem;color:var(--text2);">No bot replies yet in this conversation.</div>`;
-    }
-  }
-
-  const pauseBtn = document.getElementById('bot-pause-btn');
-  if (pauseBtn) {
-    if (conv.bot_paused) {
-      pauseBtn.textContent = '🤖 Return to bot';
-      pauseBtn.classList.add('warn');
-    } else {
-      pauseBtn.textContent = '🔀 Push to human';
-      pauseBtn.classList.remove('warn');
-    }
-  }
-}
-
-async function markResolved() {
-  if (!activeConvId) return;
-  await updateConvStatus(activeConvId, 'resolved');
-  await insertSystemMessage(activeConvId, 'Conversation marked as resolved.');
-  showToast('Marked as resolved ✓');
-}
-async function escalateConv() {
-  if (!activeConvId) return;
-  await updateConvStatus(activeConvId, 'escalated');
-  await insertSystemMessage(activeConvId, 'Conversation escalated to human agent.');
-  showToast('Escalated to human agent ⚡');
-}
-
-async function insertSystemMessage(convId, text) {
-  try {
-    await authFetch('/system-message', { method: 'POST', body: JSON.stringify({ conversation_id: convId, text }) });
-    if (convId === activeConvId) await loadMessages(convId);
-  } catch(e) {}
-}
-
-async function updateConvStatus(id, status) {
-  const conv = conversations.find(c => c.id === id);
-  if (conv) conv.status = status;
-  updateStats();
-  renderConversations();
-  if (activeConv) {
-    activeConv.status = status;
-    document.getElementById('ch-sub').innerHTML = `<span class="chip ${status}">${statusLabel(status)}</span> · ${escapeHtml(contactSubLabel(activeConv))}`;
-    updateDetailPanel(activeConv);
-  }
-  try { await authFetch('/conversation-status', { method: 'PATCH', body: JSON.stringify({ conversation_id: id, status }) }); } catch(e) {}
-}
-
-async function muteConv() {
-  if (!activeConvId) return;
-  try {
-    await authFetch('/conversation-mute', { method: 'PATCH', body: JSON.stringify({ conversation_id: activeConvId, muted: true }) });
-    showToast('Notifications muted');
-  } catch(e) { showToast('Failed to mute'); }
-}
-
-async function blockContact() {
-  if (!activeConvId) return;
-  if (!confirm('Block this contact? They will no longer receive any automated or agent replies until you unblock them.')) return;
-  await updateConvStatus(activeConvId, 'blocked');
-  await insertSystemMessage(activeConvId, 'Contact blocked — no replies will be sent until unblocked.');
-  showToast('Contact blocked ✓');
-}
-
-// Push to human / return to bot: pauses the AI auto-reply for this conversation so an agent
-// can answer manually, without blocking the customer or changing the conversation status.
-async function toggleBotPause() {
-  if (!activeConvId) return;
-  const conv = conversations.find(c => c.id === activeConvId);
-  const newState = !conv?.bot_paused;
-  try {
-    await authFetch('/conversation-bot-pause', { method: 'PATCH', body: JSON.stringify({ conversation_id: activeConvId, bot_paused: newState }) });
-    if (conv) conv.bot_paused = newState;
-    if (activeConv) activeConv.bot_paused = newState;
-    updateDetailPanel(activeConv || conv);
-    if (newState) {
-      await insertSystemMessage(activeConvId, 'Pushed to human — the bot will not auto-reply until returned.');
-      showToast('Pushed to human ✓ — bot replies paused');
-    } else {
-      await insertSystemMessage(activeConvId, 'Returned to bot — automated replies resumed.');
-      showToast('Returned to bot ✓');
-    }
-  } catch(e) { showToast('Failed to update'); }
-}
-
-// Permanently deletes this conversation and every message in it. Irreversible, so this asks
-// for confirmation twice given how easy it would be to click by accident.
-async function deleteConversation() {
-  if (!activeConvId) return;
-  const conv = conversations.find(c => c.id === activeConvId);
-  const label = conv?.contact_name || conv?.phone_number || 'this conversation';
-  if (!confirm(`Permanently delete ALL chat history with ${label}? This cannot be undone.`)) return;
-  if (!confirm('Are you sure? This will erase every message in this conversation forever.')) return;
-  try {
-    const res = await authFetch('/conversation-delete', { method: 'POST', body: JSON.stringify({ conversation_id: activeConvId }) });
-    if (res.ok) {
-      showToast('Conversation deleted');
-      conversations = conversations.filter(c => c.id !== activeConvId);
-      activeConvId = null;
-      activeConv = null;
-      currentMessages = [];
-      renderConversations();
-      document.getElementById('messages').innerHTML = '';
-      document.getElementById('ch-name').textContent = '';
-      document.getElementById('ch-sub').textContent = 'Select a conversation';
-    } else {
-      showToast('Delete failed');
-    }
-  } catch(e) { showToast('Delete failed'); }
-}
-
-// ───────────────────────── Realtime / misc ─────────────────────────
-function startRealtime() { clearInterval(syncTimer); syncTimer = setInterval(loadData, 3000); }
-async function refreshData() { await loadData(); showToast('Updated'); }
-function toggleDetail() { document.getElementById('detail-panel').classList.toggle('open'); }
-
-function mobileNav(view) {
-  const sidebar = document.getElementById('sidebar');
-  const detail  = document.getElementById('detail-panel');
-  sidebar.classList.remove('open'); detail.classList.remove('open');
-  document.querySelectorAll('.mobile-nav-btn').forEach(b => b.classList.remove('active'));
-  if (view === 'sidebar') { sidebar.classList.add('open'); document.getElementById('nav-inbox').classList.add('active'); }
-  else if (view === 'detail') { detail.classList.add('open'); document.getElementById('nav-detail').classList.add('active'); }
-  else document.getElementById('nav-chat').classList.add('active');
-}
-
-function signOut() { localStorage.removeItem('sdf_user'); localStorage.removeItem('sdf_session_token'); window.location.href = 'index.html'; }
-
-function statusLabel(s) { return { bot:'Bot', escalated:'Escalated', missed:'Missed', resolved:'Resolved', active:'Active', open:'Open' }[s] || s || 'Open'; }
-
-function formatTime(iso) {
-  if (!iso) return '';
-  const d = new Date(iso), now = new Date(), diff = now - d;
-  if (diff < 60000)    return 'now';
-  if (diff < 3600000)  return Math.floor(diff/60000)  + 'm';
-  if (diff < 86400000) return Math.floor(diff/3600000) + 'h';
-  return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short' });
-}
-
-function formatClock(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-}
-
-function escapeHtml(str) {
-  return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-// Safely embed a string as a single-quoted JS string literal inside an inline onclick="..."
-// HTML attribute (which itself uses double quotes) — JSON.stringify() would break this since
-// it produces double-quoted strings that prematurely close the HTML attribute.
-function jsEsc(str) {
-  return String(str||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n').replace(/"/g,'&quot;');
-}
-
-function showToast(msg) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 2500);
-}
-</script>
+<script src="inbox/ogg.js?v=20261220a"></script>
+<script src="inbox/inbox.js?v=20261220a"></script>
 </body>
 </html>
