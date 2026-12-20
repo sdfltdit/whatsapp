@@ -329,6 +329,30 @@ a.pop__item { color: inherit; text-decoration: none; }
 .meter i { display: block; height: 100%; }
 .small { font-size: 12.5px; color: var(--muted); }
 
+.detail-stack { display: flex; flex-direction: column; gap: 18px; }
+.assign-row { display: flex; gap: 8px; align-items: center; }
+.assign-row select { flex: 1; min-width: 0; }
+.rec-list, .notes { display: flex; flex-direction: column; gap: 8px; }
+.rec-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--well); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.rec-card:hover { border-color: #2a3747; background: var(--hover); }
+.rec-card__top { display: flex; align-items: center; gap: 8px; }
+.rec-card__ref { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-left: auto; }
+.rec-card__title { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.rec-card__sub { font-size: 12.5px; color: var(--muted); }
+.rec-card__foot { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--label); }
+.rec-card__foot svg { margin-left: auto; }
+.note-card { padding: 10px 12px; border-radius: 14px; background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.22); }
+.note-card__head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.note-card__head b { color: #fde68a; font-size: 12.5px; }
+.note-card__del { width: 28px; height: 28px; margin-left: auto; }
+.note-card__body { font-size: 13.5px; margin-top: 4px; }
+.note-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; align-items: flex-end; }
+.note-input { resize: vertical; min-height: 60px; }
+.text--fold { max-height: 9.6em; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent); }
+.text--fold.text--open { max-height: none; -webkit-mask-image: none; mask-image: none; }
+.fold-btn { color: var(--accent); font-size: 13px; font-weight: 600; padding: 4px 0 0; }
+.meta--end { float: none; display: flex; justify-content: flex-end; margin: 2px 0 0; top: 0; }
+
 /* ── Dialogs ── */
 dialog { margin: auto; border: 1px solid #2a3747; border-radius: 20px; background: var(--card); color: var(--ink); padding: 0; width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
 dialog::backdrop { background: rgba(5, 8, 12, 0.72); }

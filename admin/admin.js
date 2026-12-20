@@ -108,6 +108,9 @@ function canSee(section) { return !!(state.me && state.me.permissions && state.m
 
 // ───────── Navigation ─────────
 function showView(name) {
+  // "#enquiries/123" opens that record, for links from the inbox.
+  const [base, recordId] = String(name).split('/');
+  name = base;
   const allowed = ['overview', 'account'];
   if (isAdmin()) allowed.push('staff', 'audit');
   for (const [key, cfg] of Object.entries(RESOURCES)) if (canSee(cfg.section)) allowed.push(key);
@@ -125,7 +128,10 @@ function showView(name) {
   if (name === 'staff') loadStaff();
   if (name === 'audit') loadAudit(true);
   if (name === 'account') renderAccount();
-  if (RESOURCES[name]) recordsView(name);
+  if (RESOURCES[name]) {
+    recordsView(name);
+    if (recordId && /^[\w-]{1,60}$/.test(recordId)) openRecord(recordId);
+  }
   $('main').focus({ preventScroll: true });
 }
 

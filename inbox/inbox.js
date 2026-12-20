@@ -4,6 +4,7 @@
   'use strict';
 
   const API = 'https://qxlwlevbmyyhuooulfza.supabase.co/functions/v1/dashboard-api';
+  const PANEL_API = 'https://panel-api.sdfltd.com/v1';
   const MEDIA_ORIGIN = 'https://qxlwlevbmyyhuooulfza.supabase.co/';
   const VAPID_PUBLIC_KEY = 'BBcS1x9CTarS8p0sdAQF_KjjPiG_0P_vgHsIuMQXNdr43ai1AfJFetaTmPsyIQcpBY5kYn1fBNN-G13m2Fxrt5A';
   const DAY = 24 * 60 * 60 * 1000;
@@ -13,7 +14,7 @@
   const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
   const OFFICE_EXT = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'];
   const TABS = [
-    ['all', 'All'], ['unread', 'Unread'], ['reply', 'Need reply'], ['escalated', 'Escalated'],
+    ['all', 'All'], ['mine', 'Mine'], ['unread', 'Unread'], ['reply', 'Need reply'], ['escalated', 'Escalated'],
     ['human', 'With staff'], ['resolved', 'Resolved'], ['blocked', 'Blocked'],
   ];
   const SERVER_TABS = { escalated: 'status=escalated', resolved: 'status=resolved', blocked: 'status=blocked', human: 'human=1' };
@@ -69,6 +70,7 @@
     nodes: new Map(), pending: [], replyTo: null, drafts: new Map(), lastSeenId: null, newBelow: 0,
     find: { hits: [], index: -1 }, busy: { convs: false, msgs: false, stats: false },
     recorder: null, recordChunks: [], recordStart: 0, recordTimer: 0, recordStream: null,
+    team: [], records: null, notes: null, detailFor: null, detailSig: '',
     pickQueue: [], fwdMessage: null, fwdTarget: null, notifyOk: false, online: true, stick: true, popScroll: 0,
   };
   let pendingSeq = 0;
@@ -323,7 +325,7 @@
     return {
       id: c.id, phone_number: c.phone_number || '', contact_name: c.contact_name || c.name || '',
       last_message: c.last_message || '', status: c.status || 'open', channel: c.channel || 'whatsapp',
-      bot_paused: !!c.bot_paused, is_blocked: !!c.is_blocked, unread: c.unread_count || 0, wa_user_id: c.wa_user_id || '',
+      bot_paused: !!c.bot_paused, is_blocked: !!c.is_blocked, unread: c.unread_count || 0, wa_user_id: c.wa_user_id || '', assigned_to: c.assigned_to || null, verified_id: c.last_verified_customer_id || '',
       at: c.last_message_at || c.created_at, created_at: c.created_at,
     };
   }
@@ -456,6 +458,7 @@
     else if (S.tab === 'reply') list = list.filter((c) => S.needsReply.has(c.id));
     else if (S.tab === 'escalated' || S.tab === 'resolved' || S.tab === 'blocked') list = list.filter((c) => c.status === S.tab);
     else if (S.tab === 'human') list = list.filter((c) => c.bot_paused && c.status !== 'blocked');
+    else if (S.tab === 'mine') list = list.filter((c) => S.me && c.assigned_to === S.me.id);
     if (S.search && !(S.search.length >= 2 && S.searchRows)) {
       const q = S.search.toLowerCase();
       list = list.filter((c) => displayName(c).toLowerCase().includes(q) || c.phone_number.includes(q) || c.last_message.toLowerCase().includes(q));
@@ -468,18 +471,19 @@
     if (c.status === 'blocked') tags.push(['red', 'Blocked']);
     else if (c.status === 'escalated') tags.push(['orange', 'Escalated']);
     else if (c.bot_paused) tags.push(['violet', 'Staff']);
+    if (c.assigned_to) tags.push(['blue', c.assigned_to === (S.me && S.me.id) ? 'You' : teamName(c.assigned_to).split(' ')[0]]);
     return tags;
   }
 
   function renderList() {
     const list = visibleConvs();
     const showMore = S.hasMoreConvs && !S.search && S.tab === 'all';
-    const sig = JSON.stringify([S.activeId, showMore, list.map((c) => [c.id, c.at, c.unread, c.status, c.bot_paused, c.last_message, c.contact_name])]);
+    const sig = JSON.stringify([S.activeId, showMore, list.map((c) => [c.id, c.at, c.unread, c.status, c.bot_paused, c.last_message, c.contact_name, c.assigned_to])]);
     if (sig === S.listSig) return;
     S.listSig = sig;
     const box = $('convs');
     if (!list.length) {
-      const empty = { unread: 'No unread chats.', reply: 'Nothing is waiting for a reply.', escalated: 'No escalated chats.', human: 'No chats are with staff right now.', resolved: 'No resolved chats.', blocked: 'No blocked contacts.' }[S.tab];
+      const empty = { mine: 'No chats are assigned to you.', unread: 'No unread chats.', reply: 'Nothing is waiting for a reply.', escalated: 'No escalated chats.', human: 'No chats are with staff right now.', resolved: 'No resolved chats.', blocked: 'No blocked contacts.' }[S.tab];
       box.replaceChildren(h('li', { class: 'list-empty', text: S.search ? 'No chats match that search.' : (empty || 'No chats yet.') }));
       return;
     }
@@ -498,7 +502,8 @@
 
   function renderTabs() {
     const unread = S.convs.filter((c) => c.unread > 0).length;
-    const counts = { unread, reply: S.stats ? S.stats.needs_reply : 0, escalated: S.stats ? S.stats.escalated : 0 };
+    const mine = S.me ? S.convs.filter((c) => c.assigned_to === S.me.id && c.status !== 'resolved' && c.status !== 'blocked').length : 0;
+    const counts = { mine, unread, reply: S.stats ? S.stats.needs_reply : 0, escalated: S.stats ? S.stats.escalated : 0 };
     const box = $('tabs');
     const sig = JSON.stringify([S.tab, counts]);
     if (box.dataset.sig === sig) return;
@@ -616,9 +621,9 @@
       }
       S.lastInbound = d.last_inbound_at;
       if (d.conversation) {
-        Object.assign(S.active, { status: d.conversation.status || 'open', bot_paused: !!d.conversation.bot_paused, is_blocked: !!d.conversation.is_blocked });
+        Object.assign(S.active, { status: d.conversation.status || 'open', bot_paused: !!d.conversation.bot_paused, is_blocked: !!d.conversation.is_blocked, assigned_to: d.conversation.assigned_to || null, verified_id: d.conversation.last_verified_customer_id || '' });
         const listed = findConv(id);
-        if (listed) Object.assign(listed, { status: S.active.status, bot_paused: S.active.bot_paused, is_blocked: S.active.is_blocked });
+        if (listed) Object.assign(listed, { status: S.active.status, bot_paused: S.active.bot_paused, is_blocked: S.active.is_blocked, assigned_to: S.active.assigned_to });
       }
       mergeMessages(d.messages || []);
       renderMessages(initial);
@@ -701,7 +706,9 @@
     $('head-name').textContent = displayName(c);
     const [tone, label] = statusChip(c);
     const sub = c.channel === 'facebook' ? 'Facebook Messenger' : isHiddenNumber(c) ? 'Number hidden' : c.phone_number ? `+${String(c.phone_number).replace(/^\+/, '')}` : 'No number shared';
-    $('head-sub').replaceChildren(h('span', { class: `chip chip--${tone}`, text: label }), h('span', { text: sub }));
+    $('head-sub').replaceChildren(...[h('span', { class: `chip chip--${tone}`, text: label }),
+      c.assigned_to ? h('span', { class: 'chip chip--blue', text: c.assigned_to === (S.me && S.me.id) ? 'With you' : `With ${teamName(c.assigned_to).split(' ')[0]}` }) : null,
+      h('span', { text: sub })].filter(Boolean));
     const rb = $('resolve-btn');
     rb.hidden = !S.canEdit || c.status === 'blocked';
     rb.replaceChildren(icon(c.status === 'resolved' ? 'undo' : 'check', 16), c.status === 'resolved' ? 'Reopen' : 'Resolve');
@@ -755,6 +762,10 @@
       const mins = Math.max(1, Math.round(win.left / 60000));
       hint.className = 'composer__hint composer__hint--warn';
       hint.replaceChildren(icon('clock', 14), `Reply window closes in ${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`}. After that, the customer has to write first.`);
+      hint.hidden = false;
+    } else if (!reason && c.assigned_to && S.me && c.assigned_to !== S.me.id) {
+      hint.className = 'composer__hint';
+      hint.replaceChildren(icon('user', 14), `${teamName(c.assigned_to)} is handling this chat. Check with them before replying.`);
       hint.hidden = false;
     } else {
       hint.hidden = true;
@@ -954,7 +965,15 @@
         if (caption) bubble.append(h('div', { class: 'text' }, format(caption), metaEl(m)));
         else bubble.append(metaEl(m));
       } else {
-        bubble.append(h('div', { class: 'text' }, format(String(m.content || '')), metaEl(m)));
+        const text = String(m.content || '');
+        const long = m.direction === 'outbound' && m.sender_type === 'bot' && (text.length > 360 || text.split('\n').length > 7);
+        if (long) {
+          bubble.append(h('div', { class: 'text text--fold' }, format(text)),
+            h('button', { class: 'fold-btn', type: 'button', 'data-fold': '1', 'aria-expanded': 'false', text: 'Show more' }), metaEl(m));
+          bubble.lastChild.classList.add('meta--end');
+        } else {
+          bubble.append(h('div', { class: 'text' }, format(text), metaEl(m)));
+        }
       }
       bubble.append(h('button', { class: 'msg-menu', type: 'button', 'aria-label': 'Message options', 'data-menu': m.id }, icon('down', 16)));
     }
@@ -1516,6 +1535,7 @@
     else if (name === 'copy-number') {
       try { await navigator.clipboard.writeText(`+${String(S.active.phone_number).replace(/^\+/, '')}`); toast('Number copied'); } catch (e) { toast('Copy is not allowed here.', true); }
     } else if (name === 'more' && anchor) openMoreMenu(anchor);
+    else if (name === 'take') assign(S.me.id);
     else if (name === 'toggle-sound') { localStorage.setItem('sdf_inbox_sound', soundOn() ? 'off' : 'on'); toast(soundOn() ? 'Sound alerts on' : 'Sound alerts off'); if (soundOn()) playBeep(); }
     else if (name === 'enable-notify') {
       if (Notification.permission === 'denied') toast('Notifications are blocked. Allow them in the browser’s site settings, then reload.', true);
@@ -1546,10 +1566,142 @@
     $('detail-btn').setAttribute('aria-pressed', show ? 'true' : 'false');
   }
 
+  function teamName(id) {
+    const t = S.team.find((x) => x.id === id);
+    return t ? t.name : 'A team member';
+  }
+
+  async function loadTeam() {
+    try { S.team = await api('GET', '/team'); } catch (e) { S.team = []; }
+  }
+
+  // The details pane keeps one stable shell per chat, so typing a note is never interrupted by
+  // the 3-second refresh; only the parts whose data changed are redrawn.
+  function detailShell() {
+    if (S.detailFor === S.activeId && $('d-main')) return;
+    S.detailFor = S.activeId;
+    S.detailSig = '';
+    S.records = null;
+    S.notes = null;
+    const noteInput = h('textarea', { class: 'field note-input', id: 'note-input', rows: '2', maxlength: '2000', placeholder: 'Write a note for the team. The customer never sees it.', 'aria-label': 'Team note' });
+    const noteForm = h('form', { class: 'note-form', id: 'note-form' }, noteInput, h('button', { class: 'btn btn--sm btn--primary', type: 'submit', text: 'Add note' }));
+    $('detail-body').replaceChildren(
+      h('div', { class: 'detail-stack', id: 'd-main' }),
+      h('section', { id: 'd-records' }, h('div', { class: 'section-label', text: 'Customer records' }), h('div', { class: 'rec-list', id: 'rec-list' }, h('div', { class: 'small', text: 'Looking for their enquiries and forms…' }))),
+      h('section', { id: 'd-notes' }, h('div', { class: 'section-label', text: 'Team notes' }), h('div', { class: 'notes', id: 'notes-list' }), S.canEdit ? noteForm : null),
+      h('section', { id: 'd-actions' }));
+    noteForm.addEventListener('submit', (e) => { e.preventDefault(); addNote(); });
+    noteInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); addNote(); } });
+    loadContactRecords();
+    loadNotes();
+  }
+
+  const REC_KIND = {
+    enquiries: ['blue', 'Enquiry'], visits: ['violet', 'Factory visit'], jobs: ['amber', 'Job application'], complaints: ['red', 'Complaint'],
+    ndas: ['teal', 'NDA'], agreements: ['teal', 'Agreement'], visitor_docs: ['violet', 'Visitor documents'],
+  };
+
+  async function loadContactRecords() {
+    const c = S.active;
+    const id = S.activeId;
+    const box = $('rec-list');
+    if (!c || !box) return;
+    const phone = /^\+?\d{7,}$/.test(c.phone_number) ? c.phone_number : '';
+    if (c.channel === 'facebook' || (!phone && !c.verified_id)) {
+      box.replaceChildren(h('div', { class: 'small', text: c.channel === 'facebook' ? 'Facebook does not share a number, so records cannot be matched.' : 'No number to match records with.' }));
+      return;
+    }
+    try {
+      const q = new URLSearchParams();
+      if (phone) q.set('phone', phone);
+      if (c.verified_id) q.set('ref', c.verified_id);
+      const res = await fetch(`${PANEL_API}/contact?${q}`, { headers: { Authorization: `Bearer ${localStorage.getItem('sdf_session_token')}` } });
+      const data = await res.json().catch(() => ({}));
+      if (id !== S.activeId) return;
+      if (!res.ok) throw new Error(data.error || 'Records could not load.');
+      S.records = data.records || [];
+      renderRecords();
+    } catch (e) {
+      if (id === S.activeId) box.replaceChildren(h('div', { class: 'small', text: 'Records could not load. Try again later.' }));
+    }
+  }
+
+  function renderRecords() {
+    const box = $('rec-list');
+    if (!box || !S.records) return;
+    if (!S.records.length) {
+      box.replaceChildren(h('div', { class: 'small', text: 'No enquiry, visit, NDA or other form matches this customer yet.' }));
+      return;
+    }
+    const sorted = S.records.slice().sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+    box.replaceChildren(...sorted.map((r) => {
+      const [tone, label] = REC_KIND[r.resource] || ['grey', r.resource];
+      const when = r.at && !isNaN(Date.parse(r.at)) ? new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      return h('a', { class: 'rec-card', href: `admin.html#${r.resource}/${encodeURIComponent(r.id)}`, target: '_blank', rel: 'noopener', title: 'Open in the admin panel' },
+        h('span', { class: 'rec-card__top' }, h('span', { class: `chip chip--${tone}`, text: label }), h('span', { class: 'rec-card__ref', text: r.ref || '' })),
+        h('span', { class: 'rec-card__title', text: r.title || '' }),
+        r.sub ? h('span', { class: 'rec-card__sub', text: r.sub }) : null,
+        h('span', { class: 'rec-card__foot' }, r.status ? h('span', { class: 'chip chip--grey', text: r.status }) : null, h('span', { text: when }), icon('open', 14)));
+    }));
+  }
+
+  async function loadNotes() {
+    const id = S.activeId;
+    try {
+      const notes = await api('GET', `/notes?conversation_id=${encodeURIComponent(id)}`);
+      if (id !== S.activeId) return;
+      S.notes = notes;
+      renderNotes();
+    } catch (e) {
+      if (id === S.activeId && $('notes-list')) $('notes-list').replaceChildren(h('div', { class: 'small', text: 'Notes could not load.' }));
+    }
+  }
+
+  function renderNotes() {
+    const box = $('notes-list');
+    if (!box || !S.notes) return;
+    if (!S.notes.length) { box.replaceChildren(h('div', { class: 'small', text: 'No notes yet.' })); return; }
+    box.replaceChildren(...S.notes.map((n) => h('div', { class: 'note-card' },
+      h('div', { class: 'note-card__head' }, h('b', { text: n.staff_name || 'Staff' }), h('span', { text: fullTime(n.created_at) }),
+        S.canEdit && S.me && (n.staff_id === S.me.id || S.me.role === 'admin') ? h('button', { class: 'icon-btn note-card__del', type: 'button', 'data-note-del': n.id, 'aria-label': 'Remove note' }, icon('trash', 14)) : null),
+      h('div', { class: 'note-card__body text' }, format(n.body)))));
+  }
+
+  async function addNote() {
+    const input = $('note-input');
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    try {
+      const d = await api('POST', '/notes', { conversation_id: S.activeId, body: text });
+      S.notes = (S.notes || []).concat(d.note);
+      input.value = '';
+      renderNotes();
+    } catch (e) { toast(e.message, true); }
+    input.disabled = false;
+  }
+
+  async function assign(staffId) {
+    try {
+      await api('POST', '/conversation-assign', { conversation_id: S.activeId, staff_id: staffId || null });
+      S.active.assigned_to = staffId || null;
+      const listed = findConv(S.activeId);
+      if (listed) listed.assigned_to = staffId || null;
+      toast(!staffId ? 'Assignment removed' : staffId === S.me.id ? 'This chat is yours now' : `Assigned to ${teamName(staffId)}`);
+      refreshActive();
+    } catch (e) { toast(e.message, true); }
+  }
+
   function renderDetail() {
     const pane = $('pane-detail');
     const c = S.active;
     if (pane.hidden || !c) return;
+    detailShell();
+    const scores0 = S.order.filter((m) => m.sender_type === 'bot' && m.confidence_score !== null && m.confidence_score !== undefined).length;
+    const media0 = S.order.filter((m) => m.media_url).length;
+    const sig = JSON.stringify([c.id, c.status, c.bot_paused, c.is_blocked, c.assigned_to, c.at, S.lastInbound, scores0, media0, S.canEdit, S.team.length, Math.floor(Date.now() / 60000)]);
+    if (sig === S.detailSig) return;
+    S.detailSig = sig;
     const isFb = c.channel === 'facebook';
     const [tone, label] = statusChip(c);
     const body = [];
@@ -1597,6 +1749,18 @@
       return h('button', { class: 'm-doc', type: 'button', 'data-view': m.media_url, 'data-name': name }, h('span', { class: `m-doc__icon m-doc__icon--${kind}`, text: lbl }), h('span', { class: 'min0' }, h('span', { class: 'm-doc__name', text: name }), h('span', { class: 'm-doc__sub', text: listTime(m.sent_at) })));
     }))));
 
+    if (S.canEdit && S.team.length) {
+      const select = h('select', { class: 'field', id: 'assign-select', 'aria-label': 'Who handles this chat' },
+        h('option', { value: '', text: 'Nobody yet' }),
+        ...S.team.map((t) => h('option', { value: t.id, text: t.id === (S.me && S.me.id) ? `${t.name} (you)` : t.name })));
+      select.value = c.assigned_to || '';
+      select.addEventListener('change', () => assign(select.value));
+      const take = S.me && c.assigned_to !== S.me.id ? h('button', { class: 'btn btn--sm', type: 'button', 'data-act': 'take' }, icon('user', 16), 'Take this chat') : null;
+      body.splice(2, 0, h('section', {}, h('div', { class: 'section-label', text: 'Handled by' }), h('div', { class: 'assign-row' }, select, take)));
+    }
+
+    const actionsBox = $('d-actions');
+    actionsBox.replaceChildren();
     if (S.canEdit) {
       const actions = [];
       if (c.status !== 'blocked') {
@@ -1607,9 +1771,9 @@
         actions.push(h('button', { class: 'btn', type: 'button', 'data-act': 'unblock' }, icon('block', 18), 'Unblock contact'));
       }
       if (S.isAdmin) actions.push(h('button', { class: 'btn btn--danger', type: 'button', 'data-act': 'delete-chat' }, icon('trash', 18), 'Delete chat for good'));
-      body.push(h('section', {}, h('div', { class: 'section-label', text: 'Actions' }), h('div', { class: 'actions' }, actions)));
+      actionsBox.append(h('div', { class: 'section-label', text: 'Actions' }), h('div', { class: 'actions' }, actions));
     }
-    $('detail-body').replaceChildren(...body);
+    $('d-main').replaceChildren(...body);
   }
 
   // ───────────── Find in chat ─────────────
@@ -1815,6 +1979,14 @@
     msgs.addEventListener('click', (e) => {
       const menuBtn = e.target.closest('[data-menu]');
       if (menuBtn) { e.stopPropagation(); openMessageMenu(menuBtn.dataset.menu, menuBtn); return; }
+      const fold = e.target.closest('[data-fold]');
+      if (fold) {
+        const text = fold.previousElementSibling;
+        const open = text.classList.toggle('text--open');
+        fold.textContent = open ? 'Show less' : 'Show more';
+        fold.setAttribute('aria-expanded', open ? 'true' : 'false');
+        return;
+      }
       const goto = e.target.closest('[data-goto]');
       if (goto) { gotoMessage(goto.dataset.goto); return; }
       const pend = e.target.closest('[data-pend]');
@@ -1825,6 +1997,17 @@
         else if (p.kind === 'text') deliverText(p);
         else { p.started = false; p.state = 'sending'; sendQueue([], ''); }
       }
+    });
+    $('detail-body').addEventListener('click', async (e) => {
+      const del = e.target.closest('[data-note-del]');
+      if (!del) return;
+      const ok = await confirmBox({ title: 'Remove this note?', body: 'It disappears for the whole team. The activity log keeps a record that it was removed.', ok: 'Remove', danger: true });
+      if (!ok) return;
+      try {
+        await api('POST', '/note-delete', { id: del.dataset.noteDel });
+        S.notes = (S.notes || []).filter((n) => n.id !== del.dataset.noteDel);
+        renderNotes();
+      } catch (err) { toast(err.message, true); }
     });
     msgs.addEventListener('contextmenu', (e) => {
       const bubble = e.target.closest('[data-msg]');
@@ -2029,6 +2212,7 @@
       S.me = me;
       S.canEdit = me.role === 'admin' || (me.permissions && me.permissions.whatsapp === 'edit');
       S.isAdmin = me.role === 'admin' && !!me.totp_enabled;
+      await loadTeam();
       localStorage.setItem('sdf_user', JSON.stringify({ email: me.email, full_name: me.full_name, role: me.role, permissions: me.permissions, must_change_password: me.must_change_password }));
       if (me.role !== 'admin' && !(me.permissions && me.permissions.whatsapp)) { window.location.replace('admin.html'); return; }
     } catch (e) {
